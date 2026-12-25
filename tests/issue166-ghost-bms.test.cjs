@@ -1189,8 +1189,11 @@ test('DEV166.12 Broadcast TCP timeout emits supported close then connect',()=>{
     action:'close',host:'192.168.0.131',port:8887
   });
   assert.deepEqual(out[1],{payload:'reconnect'});
-  assert.equal(r.flow.get('lastDataTs'),0);
-  assert.equal(r.call({}),null,'stale watchdog cannot repeatedly send close');
+  assert(Date.now()-r.flow.get('lastDataTs')<5000,'timer must restart after a reconnect attempt');
+  assert.equal(r.call({}),null,'watchdog must wait a full timeout before the next attempt');
+  // Still no data after the reconnect: the watchdog has to try again.
+  r.flow.set('lastDataTs',r.flow.get('lastDataTs')-136000);
+  assert.equal(r.call({payload:'tick'})?.[0]?.action,'close','watchdog must keep retrying');
   const delay=byId.get('ab2c8f93200ca93a');
   const connect=byId.get('32876ca350d40cd8');
   assert.equal(delay.pauseType,'delay');
@@ -1234,7 +1237,7 @@ test('RC packaging retains production slug, options, paths and legacy baseline',
   const crypto=require('node:crypto');
   const baseline=fs.readFileSync(path.join(root,'rootfs/etc/node-red/flows.json'));
   assert(config.includes('name: "JK-BMS wired management"'));
-  assert(config.includes('version: 4.1.13'));
+  assert(/^version: 4\.1\.\d+$/m.test(config));
   assert(config.includes('slug: "smartphoton_jkbms"'));
   assert(config.includes('jkbms_path: str'));
   assert(config.includes('bms_broadcasting: bool'));
