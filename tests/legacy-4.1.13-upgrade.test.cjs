@@ -102,3 +102,17 @@ test('RC production startup handles a fresh install with production namespace',(
     assert(fs.existsSync(path.join(userDir,'version')));
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
+// Guard against 4.1.14: check the flow that users really get after startup,
+// not a flow that was patched separately for the test.
+test('flow produced by the real startup script passes the complete Issue #166 suite',()=>{
+  const dir=makeImage();
+  try {
+    const {userDir}=boot(dir);
+    const env={...process.env,ISSUE166_FLOWS:path.join(userDir,'flows.json')};
+    delete env.NODE_TEST_CONTEXT;
+    const run=spawnSync(process.execPath,['--test',path.join(__dirname,'issue166-ghost-bms.test.cjs')],{
+      encoding:'utf8',cwd:root,env,timeout:120000
+    });
+    assert.equal(run.status,0,run.stdout.slice(-4000));
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
