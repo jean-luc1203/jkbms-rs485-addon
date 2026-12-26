@@ -1,0 +1,60 @@
+name: Legacy consolidated flow qualification
+on:
+  push:
+    branches:
+      - lab/legacy-4.1.15-consolidation
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'config.yaml'
+      - 'Dockerfile'
+      - 'build.yaml'
+      - 'package.json'
+      - 'standalone/**'
+      - 'rootfs/**'
+      - 'tests/**'
+      - '.github/workflows/legacy-consolidated.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check packaged source and exact startup logic
+        run: |
+          set -euo pipefail
+          test -x rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run
+          test "$(git ls-files --stage rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run | awk '{print $1}')" = 100755
+          bash -n rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run
+          test -z "$(find rootfs/etc/node-red -name 'issue166-*' -o -name 'issue192*')"
+          test ! -e issue192_patch.cjs
+          node --test tests/*.test.cjs
+  image-and-tcp:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build HAOS amd64 image (not published)
+        run: |
+          set -euo pipefail
+          BASE="$(awk '/^  amd64:/{print $2}' build.yaml)"
+          VERSION="$(awk '/^version:/{print $2}' config.yaml)"
+          test -n "$BASE" && test -n "$VERSION"
+          docker build --build-arg BUILD_FROM="$BASE" --build-arg BUILD_VERSION="$VERSION" --build-arg BUILD_ARCH=amd64 -t jkbms-legacy-lab .
+      - name: Verify the exact production flows.json in the image
+        run: |
+          set -euo pipefail
+          EXPECTED="$(sha256sum rootfs/etc/node-red/flows.json | cut -d' ' -f1)"
+          ACTUAL="$(docker run --rm --entrypoint sha256sum jkbms-legacy-lab /etc/node-red/flows.json | cut -d' ' -f1)"
+          test "$EXPECTED" = "$ACTUAL"
+          docker run --rm --entrypoint sh jkbms-legacy-lab -c 'test -z "$(find /etc/node-red -name "issue166-*" -o -name "issue192*")" && test -x /etc/s6-overlay/s6-rc.d/init-nodered/run'
+      - name: Real TCP client2 and Node-RED loopback watchdog qualification
+        run: |
+          docker run --rm --network none --entrypoint node -v "$PWD/tests/issue202-tcp-runtime.cjs:/tmp/issue202-tcp-runtime.cjs:ro" jkbms-legacy-lab /tmp/issue202-tcp-runtime.cjs
