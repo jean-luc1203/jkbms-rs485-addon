@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 "use strict";
 
+// HAOS LAB channel: never mutate Home Assistant dashboards on an installed site.
+// The production release candidate retains its original helper. Local generated
+// files are also private to the add-on through addon_config mapping.
+console.log(JSON.stringify({ok:true,lab:true,skipped:true,reason:"LAB: shared Home Assistant dashboard changes disabled"}));
+process.exit(0);
+
 const fs = require("fs");
 
 const action = String(process.argv[2] || "upsert").toLowerCase();

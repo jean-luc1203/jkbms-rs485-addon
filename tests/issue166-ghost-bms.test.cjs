@@ -1230,15 +1230,18 @@ test('DEV166.12 original Broadcast watchdog no longer sends unsupported disconne
   assert.deepEqual(byId.get('ca2e41c5da775228').wires[0].includes(reset.id),true);
 });
 
-test('RC packaging retains production slug, options, paths and legacy baseline',()=>{
+test('LAB packaging retains options and canonical flow with isolated HAOS namespace',()=>{
   const root=path.join(__dirname,'..');
   const config=fs.readFileSync(path.join(root,'config.yaml'),'utf8');
   const settings=fs.readFileSync(path.join(root,'rootfs/etc/node-red/config.js'),'utf8');
   const startup=fs.readFileSync(path.join(root,'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'),'utf8');
   const nodeRedDir=path.join(root,'rootfs/etc/node-red');
-  assert(config.includes('name: "JK-BMS wired management"'));
+  assert(config.includes('name: "JK-BMS wired management LAB 4.1.15"'));
   assert.match(config,/^version: 4\.1\.15(?:-rc\d+)?$/m);
-  assert(config.includes('slug: "smartphoton_jkbms"'));
+  assert(config.includes('slug: "smartphoton_jkbms_lab415"'));
+  assert(config.includes('  - addon_config:rw'));
+  assert(!config.includes('  - config:rw'));
+  assert(config.includes('  Send_bip: false'));
   assert(config.includes('jkbms_path: str'));
   assert(config.includes('bms_broadcasting: bool'));
   assert(config.includes('gateway_ip_port: str?'));

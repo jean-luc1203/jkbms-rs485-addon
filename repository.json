@@ -1,6 +1,6 @@
 {
-  "name": "Smartphoton JK-BMS RS485 & CAN Home Assistant Addon",
+  "name": "SmartPhoton JK-BMS LAB — 4.1.15",
   "udev": true,
-  "url": "https://github.com/jean-luc1203/jkbms-rs485-addon/",
+  "url": "https://github.com/jean-luc1203/jkbms-rs485-addon/tree/lab-legacy-4.1.15",
   "maintainer": "Smartphoton - Jean-Luc Martinelli - JLM - 2025"
 }

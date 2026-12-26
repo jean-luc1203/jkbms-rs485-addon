@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - lab/legacy-4.1.15-consolidation
+      - lab-legacy-4.1.15
   pull_request:
     branches:
       - main

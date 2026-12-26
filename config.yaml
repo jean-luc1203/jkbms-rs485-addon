@@ -1,7 +1,7 @@
 ---
-name: "JK-BMS wired management"
+name: "JK-BMS wired management LAB 4.1.15"
 version: 4.1.15-rc1
-slug: "smartphoton_jkbms"
+slug: "smartphoton_jkbms_lab415"
 description: JK-BMS Management via RS485 & CAN bus or TCP/IP Gateway
 url: https://domosimple.eu/forum/thread-917.html
 ingress: false
@@ -26,9 +26,7 @@ host_network: true
 auth_api: true
 uart: true
 map:
-  - config:rw
-  - media:rw
-  - share:rw
+  - addon_config:rw
 
 options:
   # JK-BMS Configuration
@@ -47,7 +45,7 @@ options:
   mqttpass: "password"
 
   # Telemetry
-  Send_bip: true
+  Send_bip: false
 
   # ============================================================
   # 👑 PREMIUM
