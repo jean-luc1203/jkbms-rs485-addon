@@ -339,85 +339,72 @@ test('DEV166.5 framing counts bytes discarded even when no complete frame exists
   assert.equal(p.jk_frames,0);
 });
 
-test('DEV166.5 differential test: exact same frame outputs and retained buffers as Legacy 4.1.12 Framer',()=>{
-  // Golden outputs captured from SHA-256 verified 4.1.12 baseline (3467962b).
-  const expectedHashes=[
-  "387cd578f82ca1b0844d219bf0f894437218530024ded9de9b340d56e54f1702",
-  "387cd578f82ca1b0844d219bf0f894437218530024ded9de9b340d56e54f1702",
-  "387cd578f82ca1b0844d219bf0f894437218530024ded9de9b340d56e54f1702",
-  "387cd578f82ca1b0844d219bf0f894437218530024ded9de9b340d56e54f1702",
-  "59a5ac8fdc725ddc5998096de2d39083a934c07e81ebf5b39965c34f5c5dd65d",
-  "96fb52af999b7898c6f59c1ebe325fc2db80308822a4d1a5991777e097044b6c",
-  "ae0c603bc228f4d3d80b7cf04a493e31187a5d92c610ba4cd9377707e742efeb",
-  "e41bf7ac1fd81da0307d7fd8a9f40686998853f41d9aaf29c5ae9ce565a0132d",
-  "0e335d433311dc428d4131124ca5ccd8818f4c9275098657d97aea8161ca1d3b",
-  "2b6c633ca318fa22c08563414938cfa1e59015a58c946031a8682ef30861c745",
-  "304bf08281d1f737c0574d0cfd5fbba31f361f16acbecf84bbef39812b86a838",
-  "a44a0be199b76dc726eeb405ce68dcb51e29860b4c164f395fd0ab6101ffc11e"
-];
-  function rawRunner166(func) {
-    const fn=new Function('msg','Buffer','node','flow','context','global',func);
-    const flow=store(),context=store(),global=store();
-    const node={warn(){},error(){},debug(){}};
-    return {call(msg){return fn(msg,Buffer,node,flow,context,global)},flow};
-  }
-  const after=rawRunner166(byId.get('3328d11cbeec411c').func);
-  const poll2=Buffer.from([0x02,0x10,0x16,0x20,0,1,2,0,0,0xC2,0x01]);
-  const poll1=Buffer.from([0x01,0x10,0x16,0x1E,0,1,2,0,0,0xD2,0x2F]);
-  const setup2=frameWithAckAddress166(1,2);
-  const data2=frameWithAckAddress166(2,2);
+test('RC2 fragmented mixed stream produces the exact known complete frames independently of chunk size',()=>{
+  const poll2=modbusPoll166(2,0x1620),poll1=modbusPoll166(1,0x161e);
+  const setup2=frameWithAckAddress166(1,2),data2=frameWithAckAddress166(2,2);
   const badAck=Buffer.from(frameWithAckAddress166(2,0));badAck[307]^=0x03;
   const bogus=Buffer.from([0x55,0xaa,0xeb,0x90,0,0,0]);
-  const stream=Buffer.concat([
-    Buffer.from([0x13,0x37,0x42]), poll2, data2,
-    bogus, setup2, poll1, badAck, setup2,
-    Buffer.from([0x55,0xaa,0xeb,0x90,1])
-  ]);
-  const sizes=[1,2,3,7,23,41,64,108,159,278,313,376,50,75,19,1024];
-  let p=0,i=0, expectedPolls=0;
-  while(p<stream.length) {
-    const n=sizes[i++%sizes.length],buf=stream.subarray(p,p+n);
-    p+=buf.length;
-    const actual=after.call({payload:buf});
-    if (actual) expectedPolls += actual[0].filter(f=>f.payload.topic==='broadcast/modbus_poll').length;
-    const stats={...(after.flow.get('diag_serial_stats')||{})};
-    delete stats.first_ts;
-    const actualHash=require('node:crypto').createHash('sha256').update(JSON.stringify([
-      actual,after.flow.get('rs485_buffer'),after.flow.get('last_modbus_slave_broadcast'),stats
-    ])).digest('hex');
-    assert.equal(actualHash,expectedHashes[i-1],'baseline output differs on chunk '+i);
+  const tail=Buffer.from([0x55,0xaa,0xeb,0x90,1]);
+  const expected=[poll2,data2,setup2,poll1,badAck,setup2];
+  const stream=Buffer.concat([Buffer.from([0x13,0x37,0x42]),poll2,data2,bogus,setup2,poll1,badAck,setup2,tail]);
+  for(const sizes of [[stream.length],[1],[2],[3],[4],[7],[11],[307],[308],[309],[1,2,3,7,23,41,64,108,159,278,313,376,50,75,19,1024]]){
+    const r=runner('3328d11cbeec411c');
+    const actual=[];let i=0;
+    for(let offset=0;offset<stream.length;){
+      const size=sizes[i++%sizes.length],buf=stream.subarray(offset,offset+size);
+      offset+=buf.length;const out=r.call({payload:buf});
+      if(out)actual.push(...out[0].map(m=>m.payload.payload));
+      assert(r.flow.get('rs485_buffer').length<=16384);
+    }
+    assert.deepEqual(actual,expected,'chunk sizes '+sizes.join(','));
+    assert.deepEqual(r.flow.get('rs485_buffer'),tail);
+    const stats=r.flow.get('issue166_framing_passive');
+    assert.equal(stats.modbus_polls,2);
+    assert.equal(stats.jk_frames,4);
+    assert.equal(stats.discarded_bytes,10);
+    assert.equal(stats.accounting_errors,0);
+    assert.equal(stats.input_bytes,stream.length);
   }
-  assert.equal(i,expectedHashes.length);
-  const framing=after.flow.get('issue166_framing_passive');
-  assert(framing);
-  // Fragmented Modbus polls may be skipped by the ORIGINAL Framer.
-  // The passive observer must count actual emissions, not assume two polls arrive intact.
-  assert.equal(framing.modbus_polls,expectedPolls);
-  assert(framing.jk_frames>=3);
-  assert(framing.discarded_bytes>0);
-  assert.equal(framing.accounting_errors,0);
 });
-
-test('DEV166.5 observes historical fragmented Modbus poll loss without correcting it',()=>{
-  const r=runner('3328d11cbeec411c');
-  const poll=Buffer.from([0x02,0x10,0x16,0x20,0,1,2,0,0,0xC2,0x01]);
-  // No JK header; current Framer cannot retain incomplete 11-byte poll.
-  assert.equal(r.call({payload:poll.subarray(0,4)}),null);
-  assert.equal(r.call({payload:poll.subarray(4)}),null);
-  const p=r.flow.get('issue166_framing_passive');
-  assert.equal(p.modbus_polls,0);
-  assert.equal(p.discarded_bytes,11);
-  assert.equal(p.input_bytes,11);
-  assert.equal(p.buffer_retained,0);
-  // Same bytes in one call are recognized, proving segmentation is decisive.
-  const intact=runner('3328d11cbeec411c');
-  const out=intact.call({payload:poll});
-  assert.equal(out[0].length,1);
-  assert.equal(out[0][0].payload.topic,'broadcast/modbus_poll');
-  assert.equal(intact.flow.get('issue166_framing_passive').modbus_polls,1);
-  assert.equal(intact.flow.get('issue166_framing_passive').discarded_bytes,0);
+test('RC2 split Modbus poll recovered at every byte boundary; corrupt CRC never accepted',()=>{
+  for(const register of [0x161e,0x1620]){
+    const poll=modbusPoll166(2,register);
+    for(let split=1;split<11;split++){
+      const r=runner('3328d11cbeec411c');
+      assert.equal(r.call({payload:poll.subarray(0,split)}),null);
+      assert.deepEqual(r.flow.get('rs485_buffer'),poll.subarray(0,split));
+      const out=r.call({payload:poll.subarray(split)});
+      assert.deepEqual(out[0][0].payload.payload,poll);
+      assert.equal(r.flow.get('issue166_framing_passive').modbus_polls,1);
+      assert.equal(r.flow.get('issue166_framing_passive').discarded_bytes,0);
+    }
+    for(let split=1;split<11;split++){
+      const r=runner('3328d11cbeec411c'),bad=Buffer.from(poll);bad[10]^=1;
+      assert.equal(r.call({payload:bad.subarray(0,split)}),null);
+      assert.equal(r.call({payload:bad.subarray(split)}),null);
+      assert.equal(r.flow.get('issue166_framing_passive').modbus_polls,0);
+    }
+  }
 });
-
+test('RC2 split JK header and payload recovered at all 307 split points',()=>{
+  const first=frame(2,0).payload.payload,second=frame(1,1).payload.payload;
+  const following=Buffer.from([0x55,0xaa,0xeb,0x90]);
+  for(let split=1;split<first.length;split++){
+    const r=runner('3328d11cbeec411c');
+    assert.equal(r.call({payload:first.subarray(0,split)}),null);
+    const out=r.call({payload:Buffer.concat([first.subarray(split),second,following])});
+    assert.deepEqual(out[0].map(m=>m.payload.payload),[first,second],'split '+split);
+    assert.equal(r.flow.get('issue166_framing_passive').discarded_bytes,0);
+  }
+});
+test('RC2 false partial prefixes are discarded, then a valid frame is recovered',()=>{
+  const r=runner('3328d11cbeec411c'),data=frame(2,4).payload.payload;
+  assert.equal(r.call({payload:Buffer.from([0x55,0xaa])}),null);
+  assert.equal(r.call({payload:Buffer.from([0x00,0x02,0x10,0x16])}),null);
+  const out=r.call({payload:Buffer.concat([Buffer.from([0x30,0x00]),data,Buffer.from([0x55,0xaa,0xeb,0x90])])});
+  assert.deepEqual(out[0].map(m=>m.payload.payload),[data]);
+  assert.equal(r.flow.get('issue166_framing_passive').discarded_bytes,8);
+});
 function modbusPoll166(address, register) {
   assert([0x161E,0x1620].includes(register));
   const b=Buffer.from([address,0x10,register>>8,register&255,0,1,2,0,0,0,0]);

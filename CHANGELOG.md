@@ -1,3 +1,10 @@
+## 4.1.15-rc2 — LAB development only — 2026-12-26
+
+- Preserve incomplete JK header and valid-prefix Modbus poll bytes across arbitrary TCP/serial chunks. Reject invalid prefixes/CRCs, retain the existing complete-frame delimiting and strict decoder checks.
+- Qualify all 307 split points in a 308-byte JK frame and all 10 internal split points for supported Modbus polls. Run the exact production Framer and integrity gate on the built Node-RED image with fragmented synthetic BMS 0,1,2,4,15 frames and corrupt replies.
+- Extend automated build and TCP tests to amd64 and native aarch64, and verify the same flow in standalone Docker images.
+- RC1 remains the separate HAOS field-test channel until RC2 has passed qualification; no production release.
+
 ## 4.1.15-rc1 — LAB ONLY — 2026-12-26
 
 - Restore all validated Legacy 4.1.13 (#166) frame identity, integrity, Active Polling TCP queue and Broadcast watchdog corrections and retain the Premium #192 fixes directly in the canonical `rootfs/etc/node-red/flows.json`.
