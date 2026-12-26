@@ -66,6 +66,8 @@ jobs:
           ACTUAL="$(docker run --rm --entrypoint sha256sum jkbms-legacy-lab /etc/node-red/flows.json | cut -d' ' -f1)"
           test "$EXPECTED" = "$ACTUAL"
           docker run --rm --entrypoint sh jkbms-legacy-lab -c 'test -z "$(find /etc/node-red -name "issue166-*" -o -name "issue192*")" && test -x /etc/s6-overlay/s6-rc.d/init-nodered/run'
+      - name: Verify native serial binding in final HAOS image
+        run: docker run --rm --network none --entrypoint node jkbms-legacy-lab -e "require('/opt/node_modules/@serialport/bindings-cpp').autoDetect()"
       - name: Real TCP stream fragmented JK frames and integrity gate
         run: |
           docker run --rm --network none --entrypoint node -v "$PWD/tests/issue202-broadcast-runtime.cjs:/tmp/issue202-broadcast-runtime.cjs:ro" jkbms-legacy-lab /tmp/issue202-broadcast-runtime.cjs
@@ -85,6 +87,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build standalone image (not published)
         run: docker build -f standalone/Dockerfile -t jkbms-standalone-lab .
+      - name: Verify native serial binding in final standalone image
+        run: docker run --rm --network none --entrypoint node jkbms-standalone-lab -e "require('@serialport/bindings-cpp').autoDetect()"
       - name: Verify identical canonical flow in standalone image
         run: |
           set -euo pipefail

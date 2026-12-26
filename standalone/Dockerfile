@@ -22,7 +22,8 @@ RUN apk add --no-cache --virtual .build-dependencies \
         --no-fund \
         --no-update-notifier \
         --omit=dev \
-    && npm rebuild --build-from-source @serialport/bindings-cpp \
+    && npm_config_build_from_source=true npm rebuild @serialport/bindings-cpp \
+    && node -e "require('@serialport/bindings-cpp').autoDetect()" \
     && npm cache clear --force \
     \
     && apk del --no-cache --purge .build-dependencies \
