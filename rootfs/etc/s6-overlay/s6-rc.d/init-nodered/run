@@ -5,52 +5,42 @@
 # Configure Node-RED avant exécution
 # ==============================================================================
 
-# Assure que la configuration existe
-if ! bashio::fs.directory_exists '/config/smartphoton_jkbms/'; then
-    mkdir -p /config/smartphoton_jkbms/nodes \
-        || bashio::exit.nok "Failed to create node-red configuration directory"
-
-    # Copie les fichiers modèles
-    cp /etc/node-red/flows.json /config/smartphoton_jkbms/
-    cp /etc/node-red/settings.js /config/smartphoton_jkbms/
-
-    # Création d'un ID de flow aléatoire
-    id=$(node -e "console.log((1+Math.random()*4294967295).toString(16));")
-    sed -i "s/%%ID%%/${id}/" "/config/smartphoton_jkbms/flows.json"
+# Legacy 4.1.15: flows.json is the single source of truth. No runtime patching.
+USER_DIR="/config/smartphoton_jkbms"
+PACKAGED_DIR="/etc/node-red"
+mkdir -p "$USER_DIR/nodes" || bashio::exit.nok "Failed to create Node-RED directory"
+if ! bashio::fs.file_exists "$USER_DIR/settings.js"; then
+    cp "$PACKAGED_DIR/settings.js" "$USER_DIR/settings.js" \
+        || bashio::exit.nok "Failed to initialize Node-RED settings"
 fi
 
-# Vérification de version
-if ! bashio::fs.file_exists '/config/smartphoton_jkbms/version'; then
-    touch /config/smartphoton_jkbms/version
-    VERSION=$(bashio::addon.version)
-    bashio::log.info "Module Addon Version number: ${VERSION}"
-    echo $VERSION >> /config/smartphoton_jkbms/version
-    chmod 775 /config/smartphoton_jkbms/version
-    bashio::log.info "${VERSION}"
-else
-    VERSIONOLD=$(cat /config/smartphoton_jkbms/version)
-    VERSION=$(bashio::addon.version)
-    if [ $VERSIONOLD != $VERSION ]; then
-        bashio::log.info "Mise a jour de la nouvelle version"
-        bashio::log.info "Module Addon Version number: ${VERSION}"
-        if bashio::fs.file_exists '/config/smartphoton_jkbms/flows.backup'; then
-            rm /config/smartphoton_jkbms/flows.backup
-        fi
-        mv /config/smartphoton_jkbms/flows.json /config/smartphoton_jkbms/flows.backup
-        cp /etc/node-red/flows.json /config/smartphoton_jkbms/
+# Preserve the previous flow when it differs; never overwrite that backup
+# on an unchanged restart. Install the packaged flow atomically.
+if ! bashio::fs.file_exists "$USER_DIR/flows.json" || \
+   ! cmp -s "$PACKAGED_DIR/flows.json" "$USER_DIR/flows.json"; then
+    cp "$PACKAGED_DIR/flows.json" "$USER_DIR/flows.new" \
+        || bashio::exit.nok "Failed to stage bundled Node-RED flow"
+    if bashio::fs.file_exists "$USER_DIR/flows.json"; then
+        cp "$USER_DIR/flows.json" "$USER_DIR/flows.backup.new" \
+            && mv -f "$USER_DIR/flows.backup.new" "$USER_DIR/flows.backup" \
+            || bashio::exit.nok "Failed to back up previous Node-RED flow"
     fi
+    mv -f "$USER_DIR/flows.new" "$USER_DIR/flows.json" \
+        || bashio::exit.nok "Failed to install bundled Node-RED flow"
 fi
 
-# Remplace le fichier flows par celui d'origine
-if bashio::fs.file_exists '/config/smartphoton_jkbms/flows.backup'; then
-    rm /config/smartphoton_jkbms/flows.backup
+# Mark a version only after the actual flow has been installed.
+VERSION=$(bashio::addon.version)
+VERSIONOLD=""
+if bashio::fs.file_exists "$USER_DIR/version"; then
+    VERSIONOLD=$(cat "$USER_DIR/version")
 fi
-mv /config/smartphoton_jkbms/flows.json /config/smartphoton_jkbms/flows.backup
-cp /etc/node-red/flows.json /config/smartphoton_jkbms/
-
-# Legacy 4.1.14: the bundled flows already contain the released 4.1.13
-# Issue #166 changes; never re-apply the 4.1.12-only Issue166 patch.
-# The Issue #192 Premium HTML correction is applied at Docker build time.
+if [ "$VERSIONOLD" != "$VERSION" ]; then
+    printf '%s\n' "$VERSION" > "$USER_DIR/version.new" \
+        && mv -f "$USER_DIR/version.new" "$USER_DIR/version" \
+        || bashio::exit.nok "Failed to record installed add-on version"
+    bashio::log.info "Module Addon Version number: ${VERSION}"
+fi
 
 # Désinstallation des packages Node-RED conflictuels
 cd /config || bashio::exit.nok "Could not change directory to Node-RED"

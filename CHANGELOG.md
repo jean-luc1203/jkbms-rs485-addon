@@ -1,3 +1,18 @@
+## 4.1.15-rc2 — LAB development only — 2026-12-26
+
+- Preserve incomplete JK header and valid-prefix Modbus poll bytes across arbitrary TCP/serial chunks. Reject invalid prefixes/CRCs, retain the existing complete-frame delimiting and strict decoder checks.
+- Qualify all 307 split points in a 308-byte JK frame and all 10 internal split points for supported Modbus polls. Run the exact production Framer and integrity gate on the built Node-RED image with fragmented synthetic BMS 0,1,2,4,15 frames and corrupt replies.
+- Extend automated build and TCP tests to amd64 and native aarch64, and verify the same flow in standalone Docker images.
+- RC1 remains the separate HAOS field-test channel until RC2 has passed qualification; no production release.
+
+## 4.1.15-rc1 — LAB ONLY — 2026-12-26
+
+- Restore all validated Legacy 4.1.13 (#166) frame identity, integrity, Active Polling TCP queue and Broadcast watchdog corrections and retain the Premium #192 fixes directly in the canonical `rootfs/etc/node-red/flows.json`.
+- Remove the #166 runtime patch and #192 Docker build patch and their production snippets. The HAOS and standalone Docker images copy the same canonical flow.
+- Resolve #202: TCP Broadcasting uses close/connect and retries every 120 seconds (30-second watchdog tick) for as long as data are absent, even at initial startup. Actual TCP receive time remains distinct from retry time. Delayed reconnects cannot target stale mode/endpoint configuration.
+- Preserve the previous flow backup on unchanged restarts; record the installed version only after successful flow installation. Existing settings, credentials, slug, options and port 1891 stay unchanged.
+- 4.1.15 is **not ready for production** until real Node-RED/TCP, image, HAOS, RS485 and hardware qualification are complete. Back up HAOS before any future upgrade.
+
 ## 4.1.14 — 2026-11-16
 
 ### Corrected — Premium HTML dashboards ([#192](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/192))

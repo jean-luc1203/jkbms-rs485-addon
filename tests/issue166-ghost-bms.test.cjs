@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const file = process.env.ISSUE166_FLOWS || path.join(__dirname, '..', 'rootfs/etc/node-red/flows.json');
+const file = path.join(__dirname, '..', 'rootfs/etc/node-red/flows.json');
 const flows = JSON.parse(fs.readFileSync(file, 'utf8'));
 const byId = new Map(flows.map(n => [n.id, n]));
 const ids = {
@@ -119,11 +119,14 @@ test('legacy active polling alarm publisher guards BMS IDs > 15',()=>{
   for(const id of [-488,16,327680,1.5]) assert.equal(r.call({alarms:{bms_id:id}}),null);
   assert.equal(r.flow.keys().length,0);
 });
-test('official Legacy startup applies the patch as one shell command',()=>{
-  const script = fs.readFileSync(path.join(__dirname, '..', 'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'), 'utf8');
-  const patchCall = 'node /etc/node-red/issue166-apply.cjs /etc/node-red/flows.json /config/smartphoton_jkbms/flows.json || bashio::exit.nok "Issue166 production RC flow patch failed"';
-  assert(script.includes(patchCall), 'startup must call the patcher before launching Node-RED');
-  assert(!script.includes('flows.json ' + String.fromCharCode(92, 92)), 'startup must not use an accidental doubled shell backslash');
+test('official Legacy startup installs only the consolidated flow',()=>{
+  const root=path.join(__dirname,'..');
+  const script=fs.readFileSync(path.join(root,'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'),'utf8');
+  assert(script.includes('cp "$PACKAGED_DIR/flows.json" "$USER_DIR/flows.new"'));
+  assert(script.includes('mv -f "$USER_DIR/flows.new" "$USER_DIR/flows.json"'));
+  assert(!/issue(?:166|192)|patch\.cjs/i.test(script));
+  const docker=fs.readFileSync(path.join(root,'Dockerfile'),'utf8');
+  assert(!/issue(?:166|192)|patch\.cjs/i.test(docker));
 });
 
 test('live single-addon port 1891 is consistent without changing the Legacy flow URL',()=>{
@@ -131,11 +134,9 @@ test('live single-addon port 1891 is consistent without changing the Legacy flow
   const configYaml = fs.readFileSync(path.join(root, 'config.yaml'),'utf8');
   const configJs = fs.readFileSync(path.join(root, 'rootfs/etc/node-red/config.js'),'utf8');
   const dockerfile = fs.readFileSync(path.join(root, 'Dockerfile'),'utf8');
-  const patcher = fs.readFileSync(path.join(root, 'rootfs/etc/node-red/issue166-apply.cjs'),'utf8');
   assert(configYaml.includes('"1891/tcp": 1891'), 'addon port mapping must be 1891');
   assert(configJs.includes('config.uiPort = 1891;'), 'Node-RED listener must use 1891');
   assert(dockerfile.includes('127.0.0.1:1891'), 'health check must use 1891');
-  assert(!patcher.includes("':1892/endpoint/dashboard/'"), 'patcher must not redirect the dashboard to 1892');
   const urlNode = byId.get('a91bfb41bf5699ef');
   assert(urlNode && urlNode.func.includes(':1891/endpoint/dashboard/'), 'generated dashboard must retain original port');
 });
@@ -338,80 +339,72 @@ test('DEV166.5 framing counts bytes discarded even when no complete frame exists
   assert.equal(p.jk_frames,0);
 });
 
-test('DEV166.5 differential test: exact same frame outputs and retained buffers as Legacy 4.1.12 Framer',()=>{
-  const original=JSON.parse(fs.readFileSync(
-    path.join(__dirname,'..','rootfs/etc/node-red/flows.json'),'utf8'));
-  const framerBaseline=original.find(n=>n.id==='3328d11cbeec411c');
-  assert(framerBaseline?.func);
-  function rawRunner166(func) {
-    const fn=new Function('msg','Buffer','node','flow','context','global',func);
-    const flow=store(),context=store(),global=store();
-    const node={warn(){},error(){},debug(){}};
-    return {call(msg){return fn(msg,Buffer,node,flow,context,global)},flow};
-  }
-  const before=rawRunner166(framerBaseline.func);
-  const after=rawRunner166(byId.get('3328d11cbeec411c').func);
-  const poll2=Buffer.from([0x02,0x10,0x16,0x20,0,1,2,0,0,0xC2,0x01]);
-  const poll1=Buffer.from([0x01,0x10,0x16,0x1E,0,1,2,0,0,0xD2,0x2F]);
-  const setup2=frameWithAckAddress166(1,2);
-  const data2=frameWithAckAddress166(2,2);
+test('RC2 fragmented mixed stream produces the exact known complete frames independently of chunk size',()=>{
+  const poll2=modbusPoll166(2,0x1620),poll1=modbusPoll166(1,0x161e);
+  const setup2=frameWithAckAddress166(1,2),data2=frameWithAckAddress166(2,2);
   const badAck=Buffer.from(frameWithAckAddress166(2,0));badAck[307]^=0x03;
   const bogus=Buffer.from([0x55,0xaa,0xeb,0x90,0,0,0]);
-  const stream=Buffer.concat([
-    Buffer.from([0x13,0x37,0x42]), poll2, data2,
-    bogus, setup2, poll1, badAck, setup2,
-    Buffer.from([0x55,0xaa,0xeb,0x90,1])
-  ]);
-  const sizes=[1,2,3,7,23,41,64,108,159,278,313,376,50,75,19,1024];
-  let p=0,i=0, expectedPolls=0;
-  while(p<stream.length) {
-    const n=sizes[i++%sizes.length],buf=stream.subarray(p,p+n);
-    p+=buf.length;
-    const expected=before.call({payload:buf});
-    const actual=after.call({payload:buf});
-    assert.deepEqual(actual,expected,'frame outputs differ on input chunk '+i);
-    if (expected) expectedPolls += expected[0].filter(f=>f.payload.topic==='broadcast/modbus_poll').length;
-    assert.deepEqual(after.flow.get('rs485_buffer'),before.flow.get('rs485_buffer'));
-    assert.equal(after.flow.get('last_modbus_slave_broadcast'),
-      before.flow.get('last_modbus_slave_broadcast'));
-    // first_ts is initialized with Date.now() in each independently executed
-    // reference Framer: a one-millisecond difference is not a flow regression.
-    const beforeStats = {...(before.flow.get('diag_serial_stats') || {})};
-    const afterStats = {...(after.flow.get('diag_serial_stats') || {})};
-    delete beforeStats.first_ts;
-    delete afterStats.first_ts;
-    assert.deepEqual(afterStats, beforeStats);
+  const tail=Buffer.from([0x55,0xaa,0xeb,0x90,1]);
+  const expected=[poll2,data2,setup2,poll1,badAck,setup2];
+  const stream=Buffer.concat([Buffer.from([0x13,0x37,0x42]),poll2,data2,bogus,setup2,poll1,badAck,setup2,tail]);
+  for(const sizes of [[stream.length],[1],[2],[3],[4],[7],[11],[307],[308],[309],[1,2,3,7,23,41,64,108,159,278,313,376,50,75,19,1024]]){
+    const r=runner('3328d11cbeec411c');
+    const actual=[];let i=0;
+    for(let offset=0;offset<stream.length;){
+      const size=sizes[i++%sizes.length],buf=stream.subarray(offset,offset+size);
+      offset+=buf.length;const out=r.call({payload:buf});
+      if(out)actual.push(...out[0].map(m=>m.payload.payload));
+      assert(r.flow.get('rs485_buffer').length<=16384);
+    }
+    assert.deepEqual(actual,expected,'chunk sizes '+sizes.join(','));
+    assert.deepEqual(r.flow.get('rs485_buffer'),tail);
+    const stats=r.flow.get('issue166_framing_passive');
+    assert.equal(stats.modbus_polls,2);
+    assert.equal(stats.jk_frames,4);
+    assert.equal(stats.discarded_bytes,10);
+    assert.equal(stats.accounting_errors,0);
+    assert.equal(stats.input_bytes,stream.length);
   }
-  const framing=after.flow.get('issue166_framing_passive');
-  assert(framing);
-  // Fragmented Modbus polls may be skipped by the ORIGINAL Framer.
-  // The passive observer must count actual emissions, not assume two polls arrive intact.
-  assert.equal(framing.modbus_polls,expectedPolls);
-  assert(framing.jk_frames>=3);
-  assert(framing.discarded_bytes>0);
-  assert.equal(framing.accounting_errors,0);
 });
-
-test('DEV166.5 observes historical fragmented Modbus poll loss without correcting it',()=>{
-  const r=runner('3328d11cbeec411c');
-  const poll=Buffer.from([0x02,0x10,0x16,0x20,0,1,2,0,0,0xC2,0x01]);
-  // No JK header; current Framer cannot retain incomplete 11-byte poll.
-  assert.equal(r.call({payload:poll.subarray(0,4)}),null);
-  assert.equal(r.call({payload:poll.subarray(4)}),null);
-  const p=r.flow.get('issue166_framing_passive');
-  assert.equal(p.modbus_polls,0);
-  assert.equal(p.discarded_bytes,11);
-  assert.equal(p.input_bytes,11);
-  assert.equal(p.buffer_retained,0);
-  // Same bytes in one call are recognized, proving segmentation is decisive.
-  const intact=runner('3328d11cbeec411c');
-  const out=intact.call({payload:poll});
-  assert.equal(out[0].length,1);
-  assert.equal(out[0][0].payload.topic,'broadcast/modbus_poll');
-  assert.equal(intact.flow.get('issue166_framing_passive').modbus_polls,1);
-  assert.equal(intact.flow.get('issue166_framing_passive').discarded_bytes,0);
+test('RC2 split Modbus poll recovered at every byte boundary; corrupt CRC never accepted',()=>{
+  for(const register of [0x161e,0x1620]){
+    const poll=modbusPoll166(2,register);
+    for(let split=1;split<11;split++){
+      const r=runner('3328d11cbeec411c');
+      assert.equal(r.call({payload:poll.subarray(0,split)}),null);
+      assert.deepEqual(r.flow.get('rs485_buffer'),poll.subarray(0,split));
+      const out=r.call({payload:poll.subarray(split)});
+      assert.deepEqual(out[0][0].payload.payload,poll);
+      assert.equal(r.flow.get('issue166_framing_passive').modbus_polls,1);
+      assert.equal(r.flow.get('issue166_framing_passive').discarded_bytes,0);
+    }
+    for(let split=1;split<11;split++){
+      const r=runner('3328d11cbeec411c'),bad=Buffer.from(poll);bad[10]^=1;
+      assert.equal(r.call({payload:bad.subarray(0,split)}),null);
+      assert.equal(r.call({payload:bad.subarray(split)}),null);
+      assert.equal(r.flow.get('issue166_framing_passive').modbus_polls,0);
+    }
+  }
 });
-
+test('RC2 split JK header and payload recovered at all 307 split points',()=>{
+  const first=frame(2,0).payload.payload,second=frame(1,1).payload.payload;
+  const following=Buffer.from([0x55,0xaa,0xeb,0x90]);
+  for(let split=1;split<first.length;split++){
+    const r=runner('3328d11cbeec411c');
+    assert.equal(r.call({payload:first.subarray(0,split)}),null);
+    const out=r.call({payload:Buffer.concat([first.subarray(split),second,following])});
+    assert.deepEqual(out[0].map(m=>m.payload.payload),[first,second],'split '+split);
+    assert.equal(r.flow.get('issue166_framing_passive').discarded_bytes,0);
+  }
+});
+test('RC2 false partial prefixes are discarded, then a valid frame is recovered',()=>{
+  const r=runner('3328d11cbeec411c'),data=frame(2,4).payload.payload;
+  assert.equal(r.call({payload:Buffer.from([0x55,0xaa])}),null);
+  assert.equal(r.call({payload:Buffer.from([0x00,0x02,0x10,0x16])}),null);
+  const out=r.call({payload:Buffer.concat([Buffer.from([0x30,0x00]),data,Buffer.from([0x55,0xaa,0xeb,0x90])])});
+  assert.deepEqual(out[0].map(m=>m.payload.payload),[data]);
+  assert.equal(r.flow.get('issue166_framing_passive').discarded_bytes,8);
+});
 function modbusPoll166(address, register) {
   assert([0x161E,0x1620].includes(register));
   const b=Buffer.from([address,0x10,register>>8,register&255,0,1,2,0,0,0,0]);
@@ -851,15 +844,11 @@ test('DEV166.9 observes bad alarm CRC and spoofed request identity without chang
   assert.equal(d.last_anomalies[0].address,1);
 });
 test('DEV166.9 Active Polling observers do not modify original validator return values',()=>{
-  const baseline=JSON.parse(fs.readFileSync(path.join(
-    __dirname,'..','rootfs/etc/node-red/flows.json'),'utf8'));
+  // Historical header-only return behavior, with strict mode NOT enabled.
   for(const [id,mode] of [
     ['b02adbe3a64e64f2','data'],
     ['9856865237a421b7','setup'],
     ['cd6a9e296046d78e','static']]){
-    const n=baseline.find(x=>x.id===id);
-    const fn=new Function('msg','Buffer','node','flow','context','global',n.func);
-    const oldFlow=store(),oldContext=store(),oldGlobal=store();
     const testRunner=runner(id);
     const samples=[
       activeFrame1669(mode==='data'?2:mode==='setup'?1:0,1,
@@ -868,17 +857,18 @@ test('DEV166.9 Active Polling observers do not modify original validator return 
       Buffer.from([1,2,3]),
       Buffer.alloc(1)
     ];
-    for(const b of samples){
-      const msg1={payload:Buffer.from(b),topic:'test'};
-      const msg2={payload:Buffer.from(b),topic:'test'};
-      assert.deepEqual(testRunner.call(msg1),
-        fn(msg2,Buffer,{warn(){},error(){}},oldFlow,oldContext,oldGlobal));
+    const expected=[true,mode!=='data',false,false];
+    for(const [index,b] of samples.entries()){
+      const msg={payload:Buffer.from(b),topic:'test'};
+      const actual=testRunner.call(msg);
+      assert.equal(Boolean(actual),expected[index]);
+      if(expected[index])assert.strictEqual(actual,msg);
     }
   }
 });
 
 
-test('DEV166.9 reproduces existing Active Polling MQTT wrong-address risk under delayed response',()=>{
+test('DEV166.9 historical non-strict mode illustrates wrong-address risk (strict mode tested separately)',()=>{
   for(const [id,globalKey] of [
     ['653aafd0b7ddd759','slaveAddress-Trame3'],
     ['48f37794d0d7b8bf','slaveAddress-Trame2'],
@@ -1188,8 +1178,8 @@ test('DEV166.12 Broadcast TCP timeout emits supported close then connect',()=>{
   assert.deepEqual(out[0],{
     action:'close',host:'192.168.0.131',port:8887
   });
-  assert.deepEqual(out[1],{payload:'reconnect'});
-  assert.equal(r.flow.get('lastDataTs'),0);
+  assert.deepEqual(out[1],{payload:'reconnect',host:'192.168.0.131',port:8887});
+  assert(r.flow.get('lastDataTs')>0,'never fabricate receipt of data');
   assert.equal(r.call({}),null,'stale watchdog cannot repeatedly send close');
   const delay=byId.get('ab2c8f93200ca93a');
   const connect=byId.get('32876ca350d40cd8');
@@ -1201,7 +1191,9 @@ test('DEV166.12 Broadcast TCP timeout emits supported close then connect',()=>{
   const connectMsg=runner(connect.id);
   connectMsg.global.set('gateway_ip','192.168.0.131');
   connectMsg.global.set('gateway_port',8887);
-  assert.deepEqual(connectMsg.call({payload:'reconnect'}),{
+  connectMsg.global.set('bms_broadcasting',true);
+  connectMsg.global.set('use_gateway',true);
+  assert.deepEqual(connectMsg.call(out[1]),{
     action:'connect',host:'192.168.0.131',port:8887
   });
 });
@@ -1230,23 +1222,23 @@ test('RC packaging retains production slug, options, paths and legacy baseline',
   const config=fs.readFileSync(path.join(root,'config.yaml'),'utf8');
   const settings=fs.readFileSync(path.join(root,'rootfs/etc/node-red/config.js'),'utf8');
   const startup=fs.readFileSync(path.join(root,'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'),'utf8');
-  const patcher=fs.readFileSync(path.join(root,'rootfs/etc/node-red/issue166-apply.cjs'),'utf8');
-  const crypto=require('node:crypto');
-  const baseline=fs.readFileSync(path.join(root,'rootfs/etc/node-red/flows.json'));
+  const nodeRedDir=path.join(root,'rootfs/etc/node-red');
   assert(config.includes('name: "JK-BMS wired management"'));
-  assert(config.includes('version: 4.1.13'));
+  assert.match(config,/^version: 4\.1\.15(?:-rc\d+)?$/m);
   assert(config.includes('slug: "smartphoton_jkbms"'));
   assert(config.includes('jkbms_path: str'));
   assert(config.includes('bms_broadcasting: bool'));
   assert(config.includes('gateway_ip_port: str?'));
   assert(settings.includes('/config/smartphoton_jkbms/settings.js'));
   assert(settings.includes('config.userDir = "/config/smartphoton_jkbms/"'));
-  assert(startup.includes('/config/smartphoton_jkbms/flows.json'));
+  assert(startup.includes('USER_DIR="/config/smartphoton_jkbms"'));
   assert(!startup.includes('smartphoton_jkbms_fix166'));
   assert(!startup.includes('1892'));
-  assert(patcher.includes('b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6'));
-  assert.equal(crypto.createHash('sha256').update(baseline).digest('hex'),
-    'b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6');
+  assert(!fs.readdirSync(nodeRedDir).some(name=>/^issue166-/.test(name)));
+  assert(!fs.existsSync(path.join(root,'issue192_patch.cjs')));
+  assert.equal(flows.length,591);
+  assert.equal(byId.size,flows.length,'duplicate Node-RED ID');
+  assert(byId.has('f16610d1a9b36cc0'),'DEV166.10 queue diagnostics node missing');
 });
 test('RC serial and gateway Active Polling share strict identity checks, not an unverified global',()=>{
   const n=byId.get('b02adbe3a64e64f2');
@@ -1313,22 +1305,24 @@ test('RC3 MQTT identity rejection warned without verbose counters',()=>{
   assert.equal(r.warnings.filter(x=>x.startsWith('ISSUE16611_MQTT_REJECT ')).length,1);
   assert.equal(r.infos.length,0);
 });
-test('RC3 all eleven observer/gate periodic summaries require communication_debug',()=>{
-  const pathRoot=path.join(__dirname,'..','rootfs/etc/node-red');
-  const snips=[
-    'issue166-framing-snippet.js','issue166-integrity-snippet.js',
-    'issue166-sequence-snippet.js','issue166-poll-snippet.js',
-    'issue166-pairing-snippet.js','issue166-active-passive-snippet.js',
-    'issue166-active-alarm-snippet.js','issue166-direct-routing-snippet.js',
-    'issue166-strict-gate-snippet.js','issue166-active-strict-snippet.js',
-    'issue166-active-mqtt-snippet.js'
+test('RC3 all eleven observer/gate summaries exist in the consolidated flow',()=>{
+  const markers=[
+    ['3328d11cbeec411c','ISSUE166_FRAMING_PASSIVE'],
+    ['3328d11cbeec411c','ISSUE166_INTEGRITY_PASSIVE'],
+    ['3328d11cbeec411c','ISSUE166_SEQUENCE_PASSIVE'],
+    ['3328d11cbeec411c','ISSUE166_POLL_PASSIVE'],
+    ['86a0f48a516a10b6','ISSUE166_PAIRING_PASSIVE'],
+    ['b02adbe3a64e64f2','ISSUE1669_ACTIVE_PASSIVE'],
+    ['f9ee21cf4d13a9f4','ISSUE1669_ALARM_PASSIVE'],
+    ['86a0f48a516a10b6','ISSUE1667_ROUTING'],
+    ['86a0f48a516a10b6','ISSUE1668_INTEGRITY_GATE'],
+    ['b02adbe3a64e64f2','ISSUE16611_ACTIVE_GATE'],
+    ['653aafd0b7ddd759','ISSUE16611_MQTT_IDENTITY']
   ];
-  for(const name of snips){
-    const src=fs.readFileSync(path.join(pathRoot,name),'utf8');
-    assert(src.includes("global.get('communication_debug') === true"),name);
-    assert(src.includes('node.log('),name);
+  for(const [id,marker] of markers){
+    const src=byId.get(id).func;
+    assert(src.includes(marker),marker);
+    assert(src.includes("global.get('communication_debug') === true"),marker);
+    assert(src.includes('node.log('),marker);
   }
-  const patcher=fs.readFileSync(path.join(pathRoot,'issue166-apply.cjs'),'utf8');
-  assert(patcher.includes('Issue #166 Legacy patch applied'));
-  assert(!patcher.includes('Issue #166 test patch applied'));
 });
