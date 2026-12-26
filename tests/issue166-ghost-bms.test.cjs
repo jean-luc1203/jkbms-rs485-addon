@@ -1237,7 +1237,7 @@ test('LAB packaging retains options and canonical flow with isolated HAOS namesp
   const startup=fs.readFileSync(path.join(root,'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'),'utf8');
   const nodeRedDir=path.join(root,'rootfs/etc/node-red');
   assert(config.includes('name: "JK-BMS wired management LAB 4.1.15"'));
-  assert.match(config,/^version: 4\.1\.15(?:-rc\d+)?$/m);
+  assert.match(config,/^version: 4\.1\.15(?:-rc\d+(?:\.\d+)?)?$/m);
   assert(config.includes('slug: "smartphoton_jkbms_lab415"'));
   assert(config.includes('  - addon_config:rw'));
   assert(!config.includes('  - config:rw'));

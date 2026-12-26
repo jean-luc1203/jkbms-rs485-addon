@@ -44,7 +44,6 @@ RUN apk update \
         --no-fund \
         --no-update-notifier \
         --omit=dev \
-        --unsafe-perm \
         --fetch-timeout=300000 \
         --fetch-retry-mintimeout=20000 \
         --fetch-retry-maxtimeout=120000 \
