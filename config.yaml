@@ -2,8 +2,8 @@
 name: "JK-BMS wired management"
 version: 4.1.15-gaszu.1
 slug: "smartphoton_jkbms"
-description: JK-BMS Management via RS485 & CAN bus or TCP/IP Gateway
-url: https://domosimple.eu/forum/thread-917.html
+description: "Non-commercial fork maintained by Adam Gasz (gaszu), based on Jean-Luc Martinelli’s JK-BMS RS485/CAN add-on."
+url: https://github.com/gaszu/jkbms-rs485-addon
 ingress: false
 ingress_stream: false
 panel_icon: mdi:sitemap
