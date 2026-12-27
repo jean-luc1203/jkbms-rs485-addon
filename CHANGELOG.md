@@ -1,3 +1,11 @@
+## 4.1.15-gaszu.1 — 2026-12-27
+
+### gaszu fork (based on upstream 4.1.14)
+- Fix npm 12 installation on HAOS and standalone Docker: remove obsolete CLI flags and use a scoped environment variable for the native serialport rebuild (upstream issue #205).
+- Distinct fork versions use the suffix `-gaszu.N`. This is not Jean-Luc's upstream 4.1.15 release.
+- Preserve the original add-on slug, options, MQTT discovery topics, communication modes, port 1891, runtime flows, licensing and Premium functionality.
+- The two npm regression checks pass. The equivalent Dockerfile fix was previously built and tested on HAOS ARM64; this version has not yet been field-tested.
+
 ## 4.1.14 — 2026-11-16
 
 ### Corrected — Premium HTML dashboards ([#192](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/192))

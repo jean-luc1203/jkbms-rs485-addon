@@ -13,6 +13,9 @@ It helps other Home Assistant users discover the project and supports future dev
 
 # SmartPhoton JK-BMS RS485 & CAN Bus Add-on
 
+> **gaszu fork — 4.1.15-gaszu.1.** Based on Jean-Luc Martinelli's upstream 4.1.14. This non-commercial fork fixes npm compatibility from [upstream issue #205](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/205). The suffix `-gaszu.N` identifies local iterations independently of upstream releases. Original integration identity, functionality and licensing remain unchanged. See the [fork changelog](CHANGELOG.md).
+
+
 > **10'000+ installations worldwide** · **Community-driven development** · **Professional Home Assistant integration**
 
 [![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/s/b704b5561d)
@@ -651,7 +654,7 @@ Development velocity depends on community support, available time and hardware a
 
 ## Changelog
 
-See [CHANGELOG.md](https://github.com/jean-luc1203/jkbms-rs485-addon/blob/main/CHANGELOG.md) for version history.
+See [CHANGELOG.md](CHANGELOG.md) for fork and upstream version history.
 
 ---
 
