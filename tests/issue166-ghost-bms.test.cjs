@@ -1250,7 +1250,8 @@ test('RC packaging retains production slug, options, paths and legacy baseline',
   assert(config.includes('gateway_ip_port: str?'));
   assert(settings.includes('/config/smartphoton_jkbms/settings.js'));
   assert(settings.includes('config.userDir = "/config/smartphoton_jkbms/"'));
-  assert(startup.includes('/config/smartphoton_jkbms/flows.json'));
+  assert(startup.includes("USER_DIR='/config/smartphoton_jkbms'"));
+  assert(startup.includes('${USER_DIR}/flows.json'));
   assert(!startup.includes('smartphoton_jkbms_fix166'));
   assert(!startup.includes('1892'));
   assert(patcher.includes('b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6'));

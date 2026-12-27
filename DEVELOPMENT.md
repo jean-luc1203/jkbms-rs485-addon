@@ -431,7 +431,7 @@ reference files were deleted. No live HA changes or release publication.
 
 ## Stage 10: lock the exact generated community artifact
 
-Stage 9 passed all five CI jobs, including actual loopback validation. The generator
+Stage 9 passed local synthetic and actual loopback validation. The generator
 already pinned the pristine input flow but not the generated output. Packaging
 could silently produce different runtime content if a snippet or generator
 changed without reviewing its effect.
@@ -465,10 +465,58 @@ real hardware behavior.
 Three new tests verify the byte-identical generated artifact at two
 output paths, negative manifest/argument cases that preserve an existing
 destination, and both production builders plus CI wiring to the manifest.
-All 126 tests passed locally with both pinned upstream references, the previous
-stage-8 effective flow and actual local loopback enabled. Standard CI runs 121
-checks with five explicitly skipped external/previous-source comparisons.
 All previous tests preserved. No production graph, upstream patch,
 configuration, device, license or Premium edits, and no new publication.
 No obsolete tracked files were found; temporary manifest copies are cleaned
 during both image builds.
+
+## Stage 11: safe and repeatable Legacy HA startup
+
+Stage 10 passed all five CI jobs. The existing
+`rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run` copied the packaged flow
+twice when an upgrade version changed. Its unconditional second rotation
+discarded the real previous-version backup and replaced it with a copy of
+the new factory flow. The version marker also remained the old version.
+If a copy failed after moving the live file away, the active flow could
+be absent. A test of the previous effective script reproduces the first
+two defects in an isolated fake configuration directory.
+
+The new single installation path stages and structurally validates the
+packaged JSON in the same user directory, stages a backup of any genuinely
+different installed graph, and atomically renames the staged factory flow
+into place. It preserves the existing factory-flow restoration policy:
+the canonical package still wins on boot, but an identical or merely
+reformatted graph no longer replaces the useful previous backup. Genuine
+local flow changes are backed up. No old flow is moved away before the
+replacement is known to be available. The version file is staged and only
+committed after successful installation; a failed version rename can be
+retried at the next boot. Missing settings can recover from an interrupted
+first installation; existing settings, credentials and installed local
+files are never modified. The duplicate fresh-install/every-boot copies
+and ineffective transient ID substitution are removed.
+
+This is atomic same-filesystem file replacement, not a simultaneous
+multi-file transaction or power-loss durability guarantee. It performs
+a structural JSON check at startup, not another cryptographic signature
+verification of the post-#192 image; stage 10 already pins the pre-#192
+community graph at build time. It does not change the existing upstream
+#192 patch, any Premium component, standalone startup, or the generated
+592-node flow. The actual HAOS installation remains untested.
+
+The existing synthetic fresh/upgrade integration checks are retained,
+with the two intentional defect expectations updated (version marker and
+backup). New fault-injection tests cover malformed/missing-node structure,
+failed package/backup copy, failed final flow rename, failed version
+rename and retry, and canonical formatting drift versus genuine user
+edits. The optional old-script oracle is supplied with
+`PREVIOUS_STARTUP_SCRIPT` pointing to an authorized local copy of the
+previous init script. All seven startup comparisons pass, including the
+optional old oracle. The full local suite passed all 131 tests with both
+pinned reference flows, the previous effective sources, and the actual
+local TCP loopback enabled. Standard CI runs 125 checks with six explicit
+external/previous-source skips. Version manifest includes the changed startup script
+and tests. No tracked sources or license files deleted; temporary staged
+files are cleaned on normal and handled-failure exits.
+
+No live HA configuration, installation, firmware, upstream repo, Premium
+component or public release changed.

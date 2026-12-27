@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "development_stage": 10,
+  "development_stage": 11,
   "base_addon_version": "4.1.15-gaszu.1",
   "status": "unreleased development candidate; not an add-on release",
   "files": {
@@ -37,8 +37,8 @@
       "sha256": "c56b17bfbc15611aad1dc5aedada7a6814759593aadf671df41fdaec76c67a53"
     },
     "tests/issue166-ghost-bms.test.cjs": {
-      "last_changed_stage": 7,
-      "sha256": "8e5ce3810695508ba1e14a56a3cbc30ec9202a9b9252d7c841ebb2f88c5d539a"
+      "last_changed_stage": 11,
+      "sha256": "be67a264c2c6a8b39782f011e7aa56036635795b2f3bc05dec6cd4884642fc63"
     },
     "tests/broadcast-watchdog.test.cjs": {
       "last_changed_stage": 7,
@@ -83,6 +83,14 @@
     "tests/generated-flow-integrity.test.cjs": {
       "last_changed_stage": 10,
       "sha256": "3f2f0b613c356897836ae957d959a67dd32c05961babb0947f06e063a1f13a19"
+    },
+    "rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run": {
+      "last_changed_stage": 11,
+      "sha256": "f12090c219458681c60592ea30acee5d3b5130d9f4f0f0cfc9ff0ef582b775a8"
+    },
+    "tests/legacy-4.1.13-upgrade.test.cjs": {
+      "last_changed_stage": 11,
+      "sha256": "728c16ba8a5a76c020b652909802e86bd27831fe2880cb22e86eb2dc079eabb6"
     }
   },
   "generated_flow": {
