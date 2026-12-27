@@ -65,8 +65,10 @@ RUN apk update \
 COPY rootfs /
 # The checked-in flow is the pristine 4.1.12 baseline. Materialize the
 # already-authored community correction once, before the original #192 patch.
-RUN node /etc/node-red/issue166-apply.cjs /etc/node-red/flows.json /tmp/flows-community.json \
-    && mv /tmp/flows-community.json /etc/node-red/flows.json
+COPY community-versions.json /tmp/community-versions.json
+RUN node /etc/node-red/issue166-apply.cjs /etc/node-red/flows.json /tmp/flows-community.json --manifest /tmp/community-versions.json \
+    && mv /tmp/flows-community.json /etc/node-red/flows.json \
+    && rm /tmp/community-versions.json
 COPY issue192_patch.cjs /opt/issue192_patch.cjs
 RUN node /opt/issue192_patch.cjs && rm /opt/issue192_patch.cjs
 

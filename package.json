@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node $NODE_OPTIONS node_modules/node-red/red.js",
     "test": "node --test tests/*.test.cjs",
-    "build:flow": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && node rootfs/etc/node-red/issue166-apply.cjs rootfs/etc/node-red/flows.json dist/flows-community.json"
+    "build:flow": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && node rootfs/etc/node-red/issue166-apply.cjs rootfs/etc/node-red/flows.json dist/flows-community.json --manifest community-versions.json"
   },
   "dependencies": {
     "bcryptjs": "3.0.3",

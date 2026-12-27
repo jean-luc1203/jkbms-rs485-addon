@@ -47,7 +47,8 @@ COPY standalone/envoptions.js config.yaml /usr/src/node-red/
 # Generate exactly the same community flow as the HA image. Keep the pristine
 # baseline and patch sources outside the Node-RED user directory.
 COPY rootfs/etc/node-red/ /tmp/jkbms-build/
-RUN node /tmp/jkbms-build/issue166-apply.cjs /tmp/jkbms-build/flows.json /data/flows.json \
+COPY community-versions.json /tmp/jkbms-build/community-versions.json
+RUN node /tmp/jkbms-build/issue166-apply.cjs /tmp/jkbms-build/flows.json /data/flows.json --manifest /tmp/jkbms-build/community-versions.json \
     && cp /tmp/jkbms-build/config.js /tmp/jkbms-build/settings.js /data/ \
     && chown -R node:node /data \
     && rm -rf /tmp/jkbms-build

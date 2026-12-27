@@ -13,9 +13,11 @@ const {inlineBroadcastWatchdog, inlineDelayedBroadcastConnect, initializeBroadca
 
 const {inlineSessionFramer, inlineTcpIngress, inlineDecoderSessionCheck} = require('./community/broadcast-session.cjs');
 
-const [sourcePath, targetPath] = process.argv.slice(2);
-if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath)) {
-    throw new Error('Usage: issue166-apply.cjs SOURCE_FLOWS TARGET_FLOWS (paths must differ)');
+const [sourcePath, targetPath, verificationFlag, manifestPath, ...extraArgs] = process.argv.slice(2);
+if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath) ||
+    extraArgs.length || (verificationFlag !== undefined &&
+        (verificationFlag !== '--manifest' || !manifestPath))) {
+    throw new Error('Usage: issue166-apply.cjs SOURCE_FLOWS TARGET_FLOWS [--manifest VERSION_MANIFEST] (paths must differ)');
 }
 const expectedSha256 = 'b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6';
 const original = fs.readFileSync(sourcePath);
@@ -572,7 +574,27 @@ const urlNode = byId.get('a91bfb41bf5699ef');
 if (!urlNode || !urlNode.func.includes(':1891/endpoint/dashboard/')) {
     throw new Error('Could not locate original Legacy dashboard URL');
 }
+const generated = JSON.stringify(nodes, null, 2);
+// Production HA and standalone builds both require a versioned digest of
+// the exact generated community graph, BEFORE the separate upstream #192
+// stage. Never silently package an old or unexpectedly changed flow. Keep
+// the original baseline check above; this adds a check on the output itself.
+if (verificationFlag === '--manifest') {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const record = manifest.generated_flow;
+    if (manifest.schema !== 1 || !record ||
+        record.source_sha256 !== actualSha256 ||
+        !Number.isInteger(record.node_count) || record.node_count !== nodes.length ||
+        typeof record.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(record.sha256)) {
+        throw new Error('Invalid community generated-flow version manifest');
+    }
+    const digest = crypto.createHash('sha256').update(generated, 'utf8').digest('hex');
+    if (digest !== record.sha256) {
+        throw new Error('Community generated-flow SHA-256 mismatch; refusing to write: ' + digest);
+    }
+    console.log('Verified community generated-flow SHA-256: ' + digest);
+}
 const staged = targetPath + '.issue166.tmp';
-fs.writeFileSync(staged, JSON.stringify(nodes, null, 2), 'utf8');
+fs.writeFileSync(staged, generated, 'utf8');
 fs.renameSync(staged, targetPath);
 console.log('Issue #166 Legacy patch applied: eight functions + strict Broadcast/Active identity + TCP queue + isolated Broadcast watchdog, Legacy dashboard port 1891');

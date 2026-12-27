@@ -428,3 +428,47 @@ bodies plus one scoped status node (591 to 592 nodes), with existing wiring
 and metadata unchanged. All prior standard tests retained; updated manifest
 fingerprints cover the new session module, generator, tests and CI workflow. No obsolete runtime or
 reference files were deleted. No live HA changes or release publication.
+
+## Stage 10: lock the exact generated community artifact
+
+Stage 9 passed all five CI jobs, including actual loopback validation. The generator
+already pinned the pristine input flow but not the generated output. Packaging
+could silently produce different runtime content if a snippet or generator
+changed without reviewing its effect.
+
+The development manifest now records both input SHA-256 and the exact
+generated graph SHA-256, with its node count. The current reviewed community
+output is 592 nodes and SHA-256
+`992a846d4a17eee429aa0903b9fa4690857831f1abd262ac9fd70586af4094fd`.
+Stage 10 output is byte-identical to stage 9. The original source SHA-256
+and all generated Function code, identities and wiring are unchanged.
+
+HA and standalone Dockerfiles pass the very same manifest to the common
+generator, and `npm run build:flow` (CI) and the regression flow helper do
+likewise. A mismatched digest, original-source SHA, node count, malformed
+manifest, or invalid CLI argument fails before writing the destination.
+The HA verification is BEFORE the existing independent upstream #192
+patch; its purpose is to pin the community graph, not to change or validate
+Premium behavior. The manifest's temporary build copies are removed via
+the existing build cleanup paths. No new runtime dependency or installed
+manifest requirement is introduced.
+
+To deliberately change a community runtime module, generate a draft offline
+with the same generator (omit `--manifest` only for review), compare its graph
+with the last candidate, and update the output digest/node count in the
+manifest after reviewing the diff. Production builds and CI must use
+`--manifest`; they must never calculate and accept a new expected digest
+automatically. Source file revision hashes also need updating. This is
+integrity/version consistency, not a cryptographic signature or proof of
+real hardware behavior.
+
+Three new tests verify the byte-identical generated artifact at two
+output paths, negative manifest/argument cases that preserve an existing
+destination, and both production builders plus CI wiring to the manifest.
+All 126 tests passed locally with both pinned upstream references, the previous
+stage-8 effective flow and actual local loopback enabled. Standard CI runs 121
+checks with five explicitly skipped external/previous-source comparisons.
+All previous tests preserved. No production graph, upstream patch,
+configuration, device, license or Premium edits, and no new publication.
+No obsolete tracked files were found; temporary manifest copies are cleaned
+during both image builds.

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "development_stage": 9,
+  "development_stage": 10,
   "base_addon_version": "4.1.15-gaszu.1",
   "status": "unreleased development candidate; not an add-on release",
   "files": {
@@ -17,8 +17,8 @@
       "sha256": "baaf0acacadfe63f9c4cd08a323901f2ddb6e9137b3abd0f55673820f4eba9c8"
     },
     "rootfs/etc/node-red/issue166-apply.cjs": {
-      "last_changed_stage": 9,
-      "sha256": "13913eeae454272bd6f7ae96e93003aff1b464ef2cb75292c5809c2fbe07677b"
+      "last_changed_stage": 10,
+      "sha256": "4edf98bc530f35e7eacd84e849bf8c2cf72cafda18cfa42e3cce27c4c0282842"
     },
     "tests/broadcast-capture-replay.test.cjs": {
       "last_changed_stage": 5,
@@ -63,6 +63,31 @@
     ".github/workflows/ci.yml": {
       "last_changed_stage": 9,
       "sha256": "03188aac34982f22babd2974a731f57a30bb910c855321d6c270c682e37cac43"
+    },
+    "Dockerfile": {
+      "last_changed_stage": 10,
+      "sha256": "330959073b1dcac8f8fd96de0c4966b8012472343d8e214ad4ae7a1551f742dc"
+    },
+    "standalone/Dockerfile": {
+      "last_changed_stage": 10,
+      "sha256": "ae558fa1465e8b8cb0efd7f9f47f97a4bad00723f10d1baeafaba219cc818583"
+    },
+    "package.json": {
+      "last_changed_stage": 10,
+      "sha256": "bc8f6cf7bdf11edf3d697b4db4e1e720efe3e51e79ecacdb526a1d58bd8fad04"
+    },
+    "tests/helpers/effective-flow.cjs": {
+      "last_changed_stage": 10,
+      "sha256": "18936988411a5ba0aba4dc28292fe9963bebb13f959673c7e117556c20c86834"
+    },
+    "tests/generated-flow-integrity.test.cjs": {
+      "last_changed_stage": 10,
+      "sha256": "3f2f0b613c356897836ae957d959a67dd32c05961babb0947f06e063a1f13a19"
     }
+  },
+  "generated_flow": {
+    "source_sha256": "b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6",
+    "sha256": "992a846d4a17eee429aa0903b9fa4690857831f1abd262ac9fd70586af4094fd",
+    "node_count": 592
   }
 }
