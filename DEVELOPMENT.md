@@ -265,3 +265,96 @@ authorized local file; never invoke a live gateway client):
 ```sh
 PINNED_RC2_FLOW=/private/rc2-flow-reference.json npm test
 ```
+
+## Stage 8: isolated Multi-Pack compatibility audit and integration plan
+
+Stage 7 passed all five CI jobs. This stage is validation and planning only.
+Compare the separate experimental project
+[Multi-Pack DEV81.1](https://github.com/jean-luc1203/jkbms-rs485-addon-DEVeloppment/tree/fix/dev81-1-issue166-broadcast-integrity)
+at pinned commit `730c881039f2b6f0e647777804409c1573f54359`; its
+`rootfs/etc/node-red/flows.json` SHA-256 is
+`d9c9c89dcc620d6b1d177866b0ada6e686a4129f041eae7b52f6daed5a437bda`.
+It has 449 nodes, a separate add-on slug, shared port 1891 and a distinct
+`multi_pack_packs` configuration, with different MQTT and active-polling
+architecture. Do not run that package alongside the current Legacy service
+or import its settings into this fork. It is an experimental checkpoint,
+not a stable release; its own test-first isolation plan explicitly lists
+known open hazards and RED tests intended to detect them.
+
+### Reproduced in synthetic Function-node simulation only
+
+- Multi-Pack Framer `3328d11cbeec411c` (Broadcast RS485 Framer) scopes retained
+  bytes by pack and bus but supplies a default `pack_1` for missing origin.
+  The synthetic 310-byte input consisting of a valid 308-byte body plus two
+  trailing bytes produces a 308-byte candidate when split exactly there.
+  Unsplit, it waits and emits the full 310 only after another delimiter. The
+  fork's strict gate rejects the latter. This demonstrates segmentation
+  ambiguity, not evidence that a 310-byte hardware variant exists.
+- Decoder `86a0f48a516a10b6` (Type trames + adresse modbus) still retains
+  DATA per pack and labels it by the next SETUP. A valid DATA with ACK address
+  2 followed by SETUP address 4 on the same pack yielded DATA labelled 4;
+  a SETUP with deliberately corrupted CRC was emitted. Conflicting inner and
+  outer pack IDs selected the inner ID, and absent origin fell back to
+  `pack_1`. Its own
+  `tests/dev81-1-issue166-identity-integrity-negative.test.cjs` describes
+  these unresolved strict validation/provenance cases. Our optional audit
+  tests reproduce the pinned behavior rather than declaring it acceptable.
+- Pack watchdogs `0827976bdeec2605`, `282f1551407bb515`,
+  `66af48c19b32364d`, `b1ae45ba3d9b5c2a`, and `36e8d8ebac3a4ede`
+  scope close actions correctly to their respective configured TCP packs,
+  but on all five, no first traffic means no retry, and after one timeout
+  they reset the last-data timestamp to zero and do not retry again.
+  Their existing `tests/dev81-1-issue166-watchdog.test.cjs` expects both
+  no recovery before the first byte and resetting the timestamp; those
+  expectations would need to be updated alongside a deliberate repair.
+
+### Proposed sharing boundary (not an implementation of Multi-Pack)
+
+1. Keep Legacy and experimental Multi-Pack package identities, config
+   schemas and integration namespaces separate. Share only the isolated
+   community protocol primitives and maintain one reviewed source for CRC,
+   strict address validation, framing and watchdog timing. Pin the source
+   version and verify each generated entry point.
+2. Build an explicit Multi-Pack receive adapter around these primitives.
+   Resolve pack ID and bus from the configured transport; reject missing,
+   inconsistent or unknown provenance rather than guessing `pack_1`.
+   Every mutable buffer, pending request, timer, detection and diagnostic
+   state must be keyed by that verified transport identity. Session resets
+   and reconnect boundaries require separate qualification before deployment.
+3. Do not reuse the Legacy fallback that pairs a 300-byte DATA response
+   without independent address evidence to the next SETUP. That weaker
+   Legacy compatibility rule is retained unchanged here; Multi-Pack must
+   quarantine an unattributed DATA while legitimate device formats are
+   investigated. Require body checksum, ACK CRC/address/type/register and
+   SETUP consistency for standard 308-byte replies. Do not import an
+   unconditional 308-byte shortcut without testing framing/format ambiguity.
+4. Only after transport/provenance validation, design distinct MQTT discovery
+   and state identity for each verified pack + BMS pair. The existing actual
+   Legacy MQTT publisher intentionally produces the same topics for the
+   same BMS ID, regardless of synthetic pack metadata; changing this in
+   Legacy would break existing users. The Multi-Pack namespace is a
+   proposal requiring its own migration plan, not a Legacy change.
+5. The experimental `active-polling.js` is a distinct implementation with
+   live transport and control functionality. Do not import, initialize or
+   run it for this work. Preserve passive YamBMS behavior, Premium files and
+   licenses. Only an approved, isolated test installation with qualified
+   hardware captures can justify a subsequent release.
+
+The two new standard tests exercise five independent Legacy sessions with
+interleaved streams (same BMS IDs, separate state), independent watchdog
+decisions and the existing Legacy MQTT topic collision with synthetic pack
+metadata. Two optional external-reference tests reproduce the pinned
+experimental cases above. Both upstream flow files are external, local
+read-only references, not copied into the fork.
+
+```sh
+PINNED_RC2_FLOW=/private/rc2-flow-reference.json \
+PINNED_MULTIPACK_FLOW=/private/multipack-flow-reference.json npm test
+```
+
+All 117 tests pass with both local references; default CI runs 113 tests
+and explicitly skips four optional reference comparisons. No production
+module or runtime flow changes in stage 8. Manifest tracks the new test
+file's revision and fingerprint. No deletions: legacy reference files and
+existing tests remain necessary. No live HA/BMS, real transport traffic,
+deployment, release, or upstream repository edits were performed.

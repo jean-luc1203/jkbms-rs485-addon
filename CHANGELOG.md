@@ -6,11 +6,12 @@
 - Preserve the original add-on slug, options, MQTT discovery topics, communication modes, port 1891, runtime flows, licensing and Premium functionality.
 - The two npm regression checks pass. The equivalent Dockerfile fix was previously built and tested on HAOS ARM64; this version has not yet been field-tested.
 
-## Unreleased — community rebuild, development stage 7
+## Unreleased — community rebuild, development stage 8
 
 - Stages 1–5: reproducible dependency/build checks, modular receive-only Broadcast framing, preserve partial delimiters, shared MQTT identity gate, and private offline capture replay.
 - Stage 6: common verified ACK address resolution for direct DATA routing and passive pairing diagnostics; preserve their separate body-checksum policies and all output.
 - Stage 7: repair the TCP Broadcast watchdog during a no-data cold start or repeated disconnect, retain the real last-data timestamp, rate-limit retries and prevent delayed reconnect to a changed endpoint/mode. Verified against pinned upstream RC2 (#202).
+- Stage 8: validate reusable community core boundaries with five independent synthetic bus sessions; document pinned Multi-Pack experimental checkpoint findings and a scoped integration plan. Legacy production flow unchanged.
 - File versions and SHA-256 fingerprints are recorded in `community-versions.json`. Development stages are not published package versions.
 - No production deployment. Actual archived hardware frames still required before deploying the rebuilt add-on.
 

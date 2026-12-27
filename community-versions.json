@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "development_stage": 7,
+  "development_stage": 8,
   "base_addon_version": "4.1.15-gaszu.1",
   "status": "unreleased development candidate; not an add-on release",
   "files": {
@@ -43,6 +43,10 @@
     "tests/broadcast-watchdog.test.cjs": {
       "last_changed_stage": 7,
       "sha256": "7490372a24dd79bec01b23388cf2ad3ffead93bc5885e29fe0795c1d8e6ac3ac"
+    },
+    "tests/multipack-boundaries.test.cjs": {
+      "last_changed_stage": 8,
+      "sha256": "be8e3d46906a730e9bcccce431ffd7da36013f5446902c7a5cdb86294ce43998"
     }
   }
 }
