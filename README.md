@@ -8,6 +8,8 @@ An independently maintained, non-commercial Home Assistant add-on fork by **Adam
 
 This fork is intended for private battery monitoring and integration with Home Assistant. It retains the upstream RS485, TCP gateway, CAN and MQTT interfaces. The first gaszu iteration addresses npm compatibility during add-on builds on recent Home Assistant OS versions.
 
+Development focuses on the community communication and data acquisition layer: RS485 and TCP gateway reliability, protocol decoding, MQTT and Home Assistant integration. Premium dashboards, paid features, activation keys and license validation are outside this project's development scope; they are neither included in the fork's development roadmap nor modified or bypassed.
+
 ## Installation and documentation
 
 - Add `https://github.com/gaszu/jkbms-rs485-addon` as a custom repository in the Home Assistant add-on store and select **JK-BMS wired management**.
@@ -27,4 +29,4 @@ The community source remains subject to [PolyForm Noncommercial 1.0.0](https://p
 
 ## Po polsku
 
-To niezależna, niekomercyjna wersja dodatku rozwijana przez Adama Gasza na podstawie kodu Jean-Luca Martinellego. Zachowuje zgodność z dotychczasową konfiguracją Home Assistant i MQTT. Oryginalny projekt oraz warunki licencji znajdują się w linkach powyżej.
+To niezależna, niekomercyjna wersja dodatku rozwijana przez Adama Gasza na podstawie kodu Jean-Luca Martinellego. Rozwijamy mechanizmy komunikacji, odczytów, diagnostyki i integracji z Home Assistant oraz MQTT. Funkcje Premium, klucze i aktywacja pozostają poza zakresem rozwoju. Zachowujemy zgodność z dotychczasową konfiguracją. Oryginalny projekt oraz warunki licencji znajdują się w linkach powyżej.
