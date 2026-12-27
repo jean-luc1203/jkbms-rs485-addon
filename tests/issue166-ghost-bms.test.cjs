@@ -342,7 +342,7 @@ test('DEV166.5 framing counts bytes discarded even when no complete frame exists
   assert.equal(p.jk_frames,0);
 });
 
-test('DEV166.5 differential test: exact same frame outputs and retained buffers as Legacy 4.1.12 Framer',()=>{
+test('DEV166.5 fragmented stream matches unfragmented Legacy 4.1.12 Framer',()=>{
   const original=JSON.parse(fs.readFileSync(
     path.join(__dirname,'..','rootfs/etc/node-red/flows.json'),'utf8'));
   const framerBaseline=original.find(n=>n.id==='3328d11cbeec411c');
@@ -367,50 +367,52 @@ test('DEV166.5 differential test: exact same frame outputs and retained buffers 
     Buffer.from([0x55,0xaa,0xeb,0x90,1])
   ]);
   const sizes=[1,2,3,7,23,41,64,108,159,278,313,376,50,75,19,1024];
-  let p=0,i=0, expectedPolls=0;
+  const expected=before.call({payload:stream})[0];
+  const frames=[];
+  let p=0,i=0;
   while(p<stream.length) {
     const n=sizes[i++%sizes.length],buf=stream.subarray(p,p+n);
     p+=buf.length;
-    const expected=before.call({payload:buf});
     const actual=after.call({payload:buf});
-    assert.deepEqual(actual,expected,'frame outputs differ on input chunk '+i);
-    if (expected) expectedPolls += expected[0].filter(f=>f.payload.topic==='broadcast/modbus_poll').length;
-    assert.deepEqual(after.flow.get('rs485_buffer'),before.flow.get('rs485_buffer'));
-    assert.equal(after.flow.get('last_modbus_slave_broadcast'),
-      before.flow.get('last_modbus_slave_broadcast'));
-    // first_ts is initialized with Date.now() in each independently executed
-    // reference Framer: a one-millisecond difference is not a flow regression.
-    const beforeStats = {...(before.flow.get('diag_serial_stats') || {})};
-    const afterStats = {...(after.flow.get('diag_serial_stats') || {})};
-    delete beforeStats.first_ts;
-    delete afterStats.first_ts;
-    assert.deepEqual(afterStats, beforeStats);
+    if(actual)frames.push(...actual[0]);
   }
+  assert.deepEqual(frames,expected);
+  assert.deepEqual(after.flow.get('rs485_buffer'),before.flow.get('rs485_buffer'));
+  assert.equal(after.flow.get('last_modbus_slave_broadcast'),
+    before.flow.get('last_modbus_slave_broadcast'));
+  const beforeStats = {...(before.flow.get('diag_serial_stats') || {})};
+  const afterStats = {...(after.flow.get('diag_serial_stats') || {})};
+  delete beforeStats.first_ts;
+  delete afterStats.first_ts;
+  assert.deepEqual(afterStats, beforeStats);
   const framing=after.flow.get('issue166_framing_passive');
   assert(framing);
-  // Fragmented Modbus polls may be skipped by the ORIGINAL Framer.
-  // The passive observer must count actual emissions, not assume two polls arrive intact.
-  assert.equal(framing.modbus_polls,expectedPolls);
+  // Both valid polls are now detected, even with arbitrary TCP segmentation.
+  assert.equal(framing.modbus_polls,2);
   assert(framing.jk_frames>=3);
   assert(framing.discarded_bytes>0);
   assert.equal(framing.accounting_errors,0);
 });
 
-test('DEV166.5 observes historical fragmented Modbus poll loss without correcting it',()=>{
+test('DEV166.5 receives formerly lost fragmented Modbus poll without discards',()=>{
   const r=runner('3328d11cbeec411c');
   const poll=Buffer.from([0x02,0x10,0x16,0x20,0,1,2,0,0,0xC2,0x01]);
-  // No JK header; current Framer cannot retain incomplete 11-byte poll.
+  // Preserve a valid partial poll until the remaining bytes arrive.
   assert.equal(r.call({payload:poll.subarray(0,4)}),null);
-  assert.equal(r.call({payload:poll.subarray(4)}),null);
+  assert.deepEqual(r.flow.get('rs485_buffer'),poll.subarray(0,4));
+  const split=r.call({payload:poll.subarray(4)});
+  assert.equal(split[0].length,1);
+  assert.deepEqual(split[0][0].payload.payload,poll);
   const p=r.flow.get('issue166_framing_passive');
-  assert.equal(p.modbus_polls,0);
-  assert.equal(p.discarded_bytes,11);
+  assert.equal(p.modbus_polls,1);
+  assert.equal(p.discarded_bytes,0);
   assert.equal(p.input_bytes,11);
   assert.equal(p.buffer_retained,0);
-  // Same bytes in one call are recognized, proving segmentation is decisive.
+  // Same bytes in one call give exactly the same output.
   const intact=runner('3328d11cbeec411c');
   const out=intact.call({payload:poll});
   assert.equal(out[0].length,1);
+  assert.deepEqual(out,split);
   assert.equal(out[0][0].payload.topic,'broadcast/modbus_poll');
   assert.equal(intact.flow.get('issue166_framing_passive').modbus_polls,1);
   assert.equal(intact.flow.get('issue166_framing_passive').discarded_bytes,0);

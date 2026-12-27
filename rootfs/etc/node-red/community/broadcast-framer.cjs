@@ -1,8 +1,8 @@
 'use strict';
 // Community receive-only Broadcast framer, extracted from the original Node-RED
 // function. Original code copyright Simply Home Energy / Jean-Luc Martinelli;
-// see LICENSE. This deliberately preserves legacy delimiter, minimum length and
-// tail-retention decisions; strict frame integrity remains in the next node.
+// see LICENSE. Preserve legacy complete-frame delimiter/minimum length rules;
+// retain valid incomplete delimiter suffixes across receive calls.
 const {modbusCrc16} = require('./protocol-integrity.cjs');
 
 function normalizeToBuffer(value) {
@@ -23,44 +23,48 @@ function modbusCRC(buffer, start, length) {
     return modbusCrc16(buffer, start, start + length);
 }
 
-function isModbusPollStrict(buffer, pos) {
-    if (buffer.length - pos < 11) return false;
-
-    const addr = buffer[pos];
-    const func = buffer[pos + 1];
-    const regH = buffer[pos + 2];
-    const regL = buffer[pos + 3];
-    const qtyH = buffer[pos + 4];
-    const qtyL = buffer[pos + 5];
-    const byteCount = buffer[pos + 6];
-    const dataH = buffer[pos + 7];
-    const dataL = buffer[pos + 8];
-    const crcLo = buffer[pos + 9];
-    const crcHi = buffer[pos + 10];
-
-    if (!(addr >= 1 && addr <= 15)) return false;
-    if (func !== 0x10) return false;
-    if (regH !== 0x16) return false;
-    if (!(regL === 0x20 || regL === 0x1e)) return false;
-    if (qtyH !== 0x00 || qtyL !== 0x01) return false;
-    if (byteCount !== 0x02) return false;
-    if (dataH !== 0x00 || dataL !== 0x00) return false;
-
-    const crc = modbusCRC(buffer, pos, 9);
-    return (crcLo === (crc & 0xFF)) && (crcHi === ((crc >> 8) & 0xFF));
+// A complete or partial poll must match the same byte layout. For an
+// incomplete CRC, check the low byte as soon as it arrives; never accept an
+// incomplete candidate as a frame, and never relax complete-frame validation.
+function matchesPollPrefix(buffer, pos, count) {
+    for (let i = 0; i < Math.min(count, 9); i++) {
+        const value = buffer[pos + i];
+        switch (i) {
+            case 0: if (value < 1 || value > 15) return false; break;
+            case 1: if (value !== 0x10) return false; break;
+            case 2: if (value !== 0x16) return false; break;
+            case 3: if (value !== 0x20 && value !== 0x1e) return false; break;
+            case 4: case 7: case 8: if (value !== 0) return false; break;
+            case 5: if (value !== 1) return false; break;
+            case 6: if (value !== 2) return false; break;
+        }
+    }
+    if (count > 9) {
+        const crc = modbusCRC(buffer, pos, 9);
+        if (buffer[pos + 9] !== (crc & 0xFF)) return false;
+        if (count > 10 && buffer[pos + 10] !== ((crc >> 8) & 0xFF)) return false;
+    }
+    return true;
 }
-
-// --------------------------------------------------
-// Header JK-BMS
-// --------------------------------------------------
+function isModbusPollStrict(buffer, pos) {
+    return buffer.length - pos >= 11 && matchesPollPrefix(buffer, pos, 11);
+}
+function matchesJKPrefix(buffer, pos, count) {
+    return buffer[pos] === 0x55 &&
+        (count < 2 || buffer[pos + 1] === 0xAA) &&
+        (count < 3 || buffer[pos + 2] === 0xEB) &&
+        (count < 4 || buffer[pos + 3] === 0x90);
+}
 function isJKHeader(buffer, pos) {
-    return (
-        buffer.length - pos >= 4 &&
-        buffer[pos] === 0x55 &&
-        buffer[pos + 1] === 0xAA &&
-        buffer[pos + 2] === 0xEB &&
-        buffer[pos + 3] === 0x90
-    );
+    return buffer.length - pos >= 4 && matchesJKPrefix(buffer, pos, 4);
+}
+// TCP may split any byte of either delimiter. Keep only a suffix that can
+// still become a genuine delimiter: at most 3 JK bytes or 10 poll bytes.
+// Any invalid continuation is discarded by the same scanner on the next call.
+function isIncompleteDelimiter(buffer, pos) {
+    const count = buffer.length - pos;
+    return (count > 0 && count < 4 && matchesJKPrefix(buffer, pos, count)) ||
+        (count > 0 && count < 11 && matchesPollPrefix(buffer, pos, count));
 }
 
 // Input is the already concatenated byte buffer. Return all state changes and
@@ -133,6 +137,9 @@ function scanBroadcast(buf, lastModbusSlave) {
             }
         }
 
+        // Only a possible delimiter at the end of the received chunk is
+        // retained. All complete frames and ordinary noise follow old rules.
+        if (isIncompleteDelimiter(buf, i)) break;
         i++;
     }
 
@@ -153,7 +160,8 @@ function scanBroadcast(buf, lastModbusSlave) {
 // Inline the very same tested functions at build time, without an extra
 // dependency in Node-RED or modifications to the original graph and routes.
 function inlineBroadcastFramer() {
-    return [modbusCrc16, normalizeToBuffer, modbusCRC, isModbusPollStrict,
-        isJKHeader, scanBroadcast].map(fn => fn.toString()).join('\n') + '\n';
+    return [modbusCrc16, normalizeToBuffer, modbusCRC, matchesPollPrefix,
+        isModbusPollStrict, matchesJKPrefix, isJKHeader, isIncompleteDelimiter,
+        scanBroadcast].map(fn => fn.toString()).join('\n') + '\n';
 }
 module.exports = {normalizeToBuffer, scanBroadcast, inlineBroadcastFramer};

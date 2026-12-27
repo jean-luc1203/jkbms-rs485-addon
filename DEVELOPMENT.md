@@ -78,3 +78,31 @@ next delimiter. These behaviors remain unchanged here; improving them requires
 a separate deliberate regression-tested change and representative real frame
 captures. All traffic remains passive in Broadcast mode. Neither the live
 add-on nor any Premium feature was touched.
+
+## Stage 3: preserve incomplete Broadcast delimiters
+
+Stage 2 passed all five CI jobs (regression and four image builds). The
+existing DEV166.5 regression even documented that splitting a valid 11-byte
+Modbus request caused all 11 bytes to be discarded by the old framer.
+
+The receive-only scanner now retains a possible final delimiter across
+TCP/serial chunks: at most three JK header bytes or ten bytes of a valid poll
+prefix. Partial polls must match the existing complete poll grammar; the
+CRC low byte is checked as soon as it arrives, and the complete CRC is still
+mandatory. If subsequent bytes falsify a prefix, the normal scanner discards
+noise and resynchronizes. No partial candidate is emitted. Entire incomplete
+JK replies continue to wait for the next delimiter, as before, and the
+existing 16 KiB trim / 4 KiB retained-tail bound is unchanged. No writes,
+identity-gate changes, MQTT changes, or new Node-RED routes are introduced.
+
+98 local tests pass. Old differential tests now compare every split of the
+same stream against an intact upstream stream, because exact equivalence with
+the old fragmented case would perpetuate the defect. Tests exercise every
+split of a multi-BMS stream, bytewise input, both poll registers and all
+addresses 1–15, every proper poll prefix, invalid CRCs, false prefixes, noise,
+buffer trimming, and seeded multi-call streams. Accounting still conserves
+input, emitted, discarded, and retained bytes. The pristine source and other
+generated nodes remain byte-identical to the preceding implementation.
+These are synthetic tests, not evidence from physical BMS hardware. Preserve
+the requirement to inspect representative real captures before deployment;
+transport-session reset and last-frame flushing are separate concerns.
