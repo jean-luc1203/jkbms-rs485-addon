@@ -17,6 +17,10 @@ Development focuses on the community communication and data acquisition layer: R
 - For the original hardware compatibility, wiring, protocol and operating instructions, consult the [upstream documentation](https://github.com/jean-luc1203/jkbms-rs485-addon/blob/main/DOCS.md).
 - Read the [safety notes](SAFETY.md) before connecting to a battery system.
 
+## Development standards
+
+See [AGENTS.md](AGENTS.md) for the agreed development roadmap, compatibility, testing and release rules.
+
 ## Versioning
 
 The `-gaszu.N` suffix distinguishes this fork's iterations from the original author's releases. The original add-on identifier and configuration schema are retained for compatibility.
