@@ -422,11 +422,13 @@ const broadcastReconnect16612 = byId.get('32876ca350d40cd8');
 const activeWatchdog16612 = byId.get('eb8a2ce9ac5b36bd');
 const baselineTimeout16612 = 'const TIMEOUT_MS = 120000; // 2 min sans données → reconnexion';
 const baselineAction16612 = "action: 'disconnect',";
+const baselineReset16612 = "flow.set('lastDataTs', 0);";
 const baselineWarn16612 = "node.warn('Watchdog: no data since ' + Math.round(elapsed/1000) + 's → reconnexion forcée');";
 if (!broadcastWatchdog16612 ||
     broadcastWatchdog16612.type !== 'function' ||
     broadcastWatchdog16612.func.split(baselineTimeout16612).length !== 2 ||
     broadcastWatchdog16612.func.split(baselineAction16612).length !== 2 ||
+    broadcastWatchdog16612.func.split(baselineReset16612).length !== 2 ||
     broadcastWatchdog16612.func.split(baselineWarn16612).length !== 2 ||
     JSON.stringify(broadcastWatchdog16612.wires) !==
       JSON.stringify([['ca2e41c5da775228'],['ab2c8f93200ca93a']]) ||
@@ -456,6 +458,9 @@ broadcastWatchdog16612.func = broadcastWatchdog16612.func
         "    global.get('use_gateway') !== true) return null;\n\n" +
         baselineTimeout16612)
     .replace(baselineAction16612,"action: 'close',")
+    // Restart the timer instead of clearing it: 0 means 'no data yet', which
+    // disabled the watchdog after a single unsuccessful reconnect.
+    .replace(baselineReset16612,"flow.set('lastDataTs', Date.now());")
     .replace(baselineWarn16612,
         "node.warn('ISSUE16612_TCP_WATCHDOG broadcast gateway: no data since ' +" +
         " Math.round(elapsed/1000) + 's; close then reconnect');");

@@ -46,11 +46,11 @@ if bashio::fs.file_exists '/config/smartphoton_jkbms/flows.backup'; then
     rm /config/smartphoton_jkbms/flows.backup
 fi
 mv /config/smartphoton_jkbms/flows.json /config/smartphoton_jkbms/flows.backup
-cp /etc/node-red/flows.json /config/smartphoton_jkbms/
-
-# Legacy 4.1.14: the bundled flows already contain the released 4.1.13
-# Issue #166 changes; never re-apply the 4.1.12-only Issue166 patch.
-# The Issue #192 Premium HTML correction is applied at Docker build time.
+# The bundled flows.json is the unchanged 4.1.12 baseline. The 4.1.13 fixes
+# (#165/#166) and the 4.1.14 fix (#192) are applied here, in this order: the
+# Issue #166 patcher only accepts the original baseline (SHA-256 check).
+node /etc/node-red/issue166-apply.cjs /etc/node-red/flows.json /config/smartphoton_jkbms/flows.json || bashio::exit.nok "Issue166 production RC flow patch failed"
+node /etc/node-red/issue192-apply.cjs /config/smartphoton_jkbms/flows.json || bashio::exit.nok "Issue192 flow patch failed"
 
 # Désinstallation des packages Node-RED conflictuels
 cd /config || bashio::exit.nok "Could not change directory to Node-RED"

@@ -49,6 +49,7 @@ function makeImage() {
   const packageDir=path.join(dir,'etc/node-red');
   fs.mkdirSync(packageDir,{recursive:true});
   fs.copyFileSync(originalPath,path.join(packageDir,'flows.json'));
+  fs.copyFileSync(path.join(root,'issue192_patch.cjs'),path.join(packageDir,'issue192-apply.cjs'));
   fs.writeFileSync(path.join(packageDir,'settings.js'),'// factory defaults\n');
   fs.mkdirSync(path.join(dir,'config'),{recursive:true});
   return dir;
@@ -60,6 +61,7 @@ function inspectPatchedFlow(file) {
   assert(byId.get('86a0f48a516a10b6').func.includes('issue1668CheckReply'));
   assert(byId.get('0827976bdeec2605').func.includes("action: 'close'"));
   assert(byId.get('b02adbe3a64e64f2').func.includes('issue16611Identity'));
+  assert(byId.get('c90f119270193bd9').func.includes('premium.dashboard_bms_seen'),'#192 fix missing after startup');
 }
 test('RC production startup upgrades existing Legacy 4.1.12 in-place without losing settings/credentials',()=>{
   const dir=makeImage();
@@ -98,5 +100,19 @@ test('RC production startup handles a fresh install with production namespace',(
     inspectPatchedFlow(path.join(userDir,'flows.json'));
     assert(fs.existsSync(path.join(userDir,'settings.js')));
     assert(fs.existsSync(path.join(userDir,'version')));
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+// Guard against 4.1.14: check the flow that users really get after startup,
+// not a flow that was patched separately for the test.
+test('flow produced by the real startup script passes the complete Issue #166 suite',()=>{
+  const dir=makeImage();
+  try {
+    const {userDir}=boot(dir);
+    const env={...process.env,ISSUE166_FLOWS:path.join(userDir,'flows.json')};
+    delete env.NODE_TEST_CONTEXT;
+    const run=spawnSync(process.execPath,['--test',path.join(__dirname,'issue166-ghost-bms.test.cjs')],{
+      encoding:'utf8',cwd:root,env,timeout:120000
+    });
+    assert.equal(run.status,0,run.stdout.slice(-4000));
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });

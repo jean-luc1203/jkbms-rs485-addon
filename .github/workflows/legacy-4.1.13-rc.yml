@@ -1,19 +1,11 @@
-name: Legacy 4.1.13 release candidate regression
+name: Regression tests
 on:
   push:
     branches:
-      - release/legacy-4.1.13-rc1
+      - main
   pull_request:
     branches:
       - main
-    paths:
-      - 'config.yaml'
-      - 'rootfs/etc/node-red/issue166-*'
-      - 'rootfs/etc/node-red/flows.json'
-      - 'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'
-      - 'tests/issue166-*'
-      - 'tests/legacy-4.1.13-upgrade.test.cjs'
-      - '.github/workflows/legacy-4.1.13-rc.yml'
 permissions:
   contents: read
 jobs:
@@ -43,3 +35,5 @@ jobs:
         run: node --test tests/legacy-4.1.13-upgrade.test.cjs
       - name: Validate identities, CRCs, watchdogs and production packaging
         run: ISSUE166_FLOWS=/tmp/legacy-4.1.13-rc1.json node --test tests/issue166-ghost-bms.test.cjs
+      - name: Validate Premium BMS addresses (Issue 192)
+        run: node --test tests/issue192-premium-bms.test.cjs

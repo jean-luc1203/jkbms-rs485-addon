@@ -5,12 +5,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'issue192-'));
 const target=path.join(dir,'flows.json');
 try {
   fs.copyFileSync(base,target);
-  const patchSource=fs.readFileSync(path.resolve(__dirname,'../issue192_patch.cjs'),'utf8');
-  const patchTemp=path.join(dir,'issue192_patch.cjs');
-  const patched=patchSource.replace("const path = '/etc/node-red/flows.json';", 'const path = '+JSON.stringify(target)+';');
-  assert.notEqual(patched,patchSource,'patch path override missing');
-  fs.writeFileSync(patchTemp,patched);
-  cp.execFileSync(process.execPath,[patchTemp]);
+  cp.execFileSync(process.execPath,[path.resolve(__dirname,'../issue192_patch.cjs'),target]);
   const flows=JSON.parse(fs.readFileSync(target,'utf8'));
   const source=flows.find(n=>n.id==='c90f119270193bd9').func;
   // The Home Energy fallback must not collapse Master 0 and slave address 1.
