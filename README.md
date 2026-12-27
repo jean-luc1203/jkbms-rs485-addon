@@ -4,6 +4,8 @@ An independently maintained, non-commercial Home Assistant add-on fork by **Adam
 
 **Original project:** [jean-luc1203/jkbms-rs485-addon](https://github.com/jean-luc1203/jkbms-rs485-addon).
 
+**Current version: 4.1.15-gaszu.1**
+
 ## Purpose
 
 This fork is intended for private battery monitoring and integration with Home Assistant. It retains the upstream RS485, TCP gateway, CAN and MQTT interfaces. The first gaszu iteration addresses npm compatibility during add-on builds on recent Home Assistant OS versions.
@@ -18,6 +20,8 @@ Development focuses on the community communication and data acquisition layer: R
 - Read the [safety notes](SAFETY.md) before connecting to a battery system.
 
 ## Development standards
+
+[Development rebuild notes](DEVELOPMENT.md) document validated changes and outstanding checks.
 
 See [AGENTS.md](AGENTS.md) for the agreed development roadmap, compatibility, testing and release rules.
 

@@ -4,8 +4,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const file = process.env.ISSUE166_FLOWS || path.join(__dirname, '..', 'rootfs/etc/node-red/flows.json');
-const flows = JSON.parse(fs.readFileSync(file, 'utf8'));
+const {readEffectiveCommunityFlow} = require('./helpers/effective-flow.cjs');
+const flows = process.env.ISSUE166_FLOWS ? JSON.parse(fs.readFileSync(process.env.ISSUE166_FLOWS, 'utf8')) : readEffectiveCommunityFlow();
 const byId = new Map(flows.map(n => [n.id, n]));
 const ids = {
   decoder: '86a0f48a516a10b6', extract: '74eab2ca3f15f736',
@@ -119,11 +119,15 @@ test('legacy active polling alarm publisher guards BMS IDs > 15',()=>{
   for(const id of [-488,16,327680,1.5]) assert.equal(r.call({alarms:{bms_id:id}}),null);
   assert.equal(r.flow.keys().length,0);
 });
-test('official Legacy startup applies the patch as one shell command',()=>{
-  const script = fs.readFileSync(path.join(__dirname, '..', 'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'), 'utf8');
-  const patchCall = 'node /etc/node-red/issue166-apply.cjs /etc/node-red/flows.json /config/smartphoton_jkbms/flows.json || bashio::exit.nok "Issue166 production RC flow patch failed"';
-  assert(script.includes(patchCall), 'startup must call the patcher before launching Node-RED');
-  assert(!script.includes('flows.json ' + String.fromCharCode(92, 92)), 'startup must not use an accidental doubled shell backslash');
+test('both builds generate #166 before copying the effective flow; startup never reapplies it',()=>{
+  const root = path.join(__dirname, '..');
+  const docker = fs.readFileSync(path.join(root,'Dockerfile'),'utf8');
+  const standalone = fs.readFileSync(path.join(root,'standalone/Dockerfile'),'utf8');
+  const script = fs.readFileSync(path.join(root,'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'),'utf8');
+  assert.match(docker,/node \/etc\/node-red\/issue166-apply\.cjs \/etc\/node-red\/flows\.json \/tmp\/flows-community\.json/);
+  assert(docker.indexOf('issue166-apply.cjs') < docker.indexOf('RUN node /opt/issue192_patch.cjs'));
+  assert.match(standalone,/node \/tmp\/jkbms-build\/issue166-apply\.cjs \/tmp\/jkbms-build\/flows\.json \/data\/flows\.json/);
+  assert(!script.includes('node /etc/node-red/issue166-apply.cjs'));
 });
 
 test('live single-addon port 1891 is consistent without changing the Legacy flow URL',()=>{
@@ -1234,7 +1238,7 @@ test('RC packaging retains production slug, options, paths and legacy baseline',
   const crypto=require('node:crypto');
   const baseline=fs.readFileSync(path.join(root,'rootfs/etc/node-red/flows.json'));
   assert(config.includes('name: "JK-BMS wired management"'));
-  assert(config.includes('version: 4.1.13'));
+  assert.match(config,/^version: \d+\.\d+\.\d+-gaszu\.\d+$/m);
   assert(config.includes('slug: "smartphoton_jkbms"'));
   assert(config.includes('jkbms_path: str'));
   assert(config.includes('bms_broadcasting: bool'));

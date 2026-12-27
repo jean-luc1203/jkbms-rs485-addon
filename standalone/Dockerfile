@@ -1,5 +1,5 @@
-# Use the base Node Alpine image
-FROM node:20-alpine
+# Node-RED 5 requires Node >=22.9. Node 24 is also used for local validation.
+FROM node:24-alpine
 
 # Create directories and set ownership to existing node user
 RUN mkdir -p /usr/src/node-red /data \
@@ -10,7 +10,8 @@ RUN mkdir -p /usr/src/node-red /data \
 WORKDIR /usr/src/node-red
 
 # Copy Node-RED package manifest to install dependencies
-COPY package.json /usr/src/node-red/package.json
+COPY package.json package-lock.json /usr/src/node-red/
+COPY LICENSE LICENSING.md PREMIUM_LICENSE.md COMMERCIAL_LICENSE.md /usr/src/node-red/
 
 # Install dependencies declared in package.json
 # npm 12 rejects legacy CLI flags (upstream issue #205). Pass the
@@ -19,7 +20,7 @@ RUN apk add --no-cache --virtual .build-dependencies \
     build-base \
     linux-headers \
     python3 \
-    && npm install \
+    && npm ci \
         --no-audit \
         --no-fund \
         --no-update-notifier \
@@ -40,19 +41,18 @@ RUN apk add --no-cache --virtual .build-dependencies \
 COPY standalone/entrypoint.sh /usr/src/node-red/entrypoint.sh
 RUN chmod +x /usr/src/node-red/entrypoint.sh
 
-# Switch to node user
+# Script for generating /data/options.json based on the HA schema.
+COPY standalone/envoptions.js config.yaml /usr/src/node-red/
+
+# Generate exactly the same community flow as the HA image. Keep the pristine
+# baseline and patch sources outside the Node-RED user directory.
+COPY rootfs/etc/node-red/ /tmp/jkbms-build/
+RUN node /tmp/jkbms-build/issue166-apply.cjs /tmp/jkbms-build/flows.json /data/flows.json \
+    && cp /tmp/jkbms-build/config.js /tmp/jkbms-build/settings.js /data/ \
+    && chown -R node:node /data \
+    && rm -rf /tmp/jkbms-build
+
 USER node
-
-# Script for generating of /data/options.json based on the schema in config.yaml and Docker environment variables
-COPY standalone/envoptions.js \
-     config.yaml \
-     /usr/src/node-red/
-
-# Copy the core Node-RED implementation of the JKBMS addon
-COPY rootfs/etc/node-red/config.js \
-     rootfs/etc/node-red/flows.json \
-     rootfs/etc/node-red/settings.js \
-     /data/
 
 # Env variables
 ENV NODE_PATH=/usr/src/node-red/node_modules:/data/node_modules \

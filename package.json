@@ -1,25 +1,27 @@
 {
   "private": true,
-  "name": "addon-node-red",
-  "description": "A visual tool for wiring the Internet of Things",
-  "homepage": "https://addons.community",
-  "repository": "https://github.com/hassio-addons/addon-node-red",
-  "license": "MIT",
+  "name": "jkbms-wired-gaszu",
+  "description": "Community JK-BMS communication and Home Assistant integration (gaszu fork)",
+  "homepage": "https://github.com/gaszu/jkbms-rs485-addon",
+  "repository": "https://github.com/gaszu/jkbms-rs485-addon",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "node_modules/node-red/red/red.js",
   "scripts": {
-    "start": "node $NODE_OPTIONS node_modules/node-red/red.js"
+    "start": "node $NODE_OPTIONS node_modules/node-red/red.js",
+    "test": "node --test tests/*.test.cjs",
+    "build:flow": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && node rootfs/etc/node-red/issue166-apply.cjs rootfs/etc/node-red/flows.json dist/flows-community.json"
   },
   "dependencies": {
-    "bcryptjs": "*",
-    "js-yaml": "*",
-    "node-red": "*",
-    "@flowfuse/node-red-dashboard": "*",
-    "node-red-contrib-os": "*",
-    "node-red-node-serialport": "*",
-    "node-red-contrib-tcp-client2":"*",
-    "node-red-contrib-buffer-parser":"*"
+    "bcryptjs": "3.0.3",
+    "js-yaml": "5.6.1",
+    "node-red": "5.0.12",
+    "@flowfuse/node-red-dashboard": "1.41.0",
+    "node-red-contrib-os": "0.2.1",
+    "node-red-node-serialport": "2.1.1",
+    "node-red-contrib-tcp-client2": "1.2.0",
+    "node-red-contrib-buffer-parser": "3.2.2"
   },
   "engines": {
-    "node": ">=16"
+    "node": ">=22.9.0"
   }
 }

@@ -6,63 +6,7 @@
 // Other lengths are rejected in THIS experimental build: 310-byte padded
 // variants require independent validation before a general release.
 // The Modbus CRC protects the ACK/address, NOT the 300-byte JK body.
-function issue1668CheckReply(b166) {
-    if (!Buffer.isBuffer(b166)) return {ok:false,reason:"not_buffer"};
-    if (b166.length !== 308 && b166.length !== 300) {
-        return {ok:false,reason:"unsupported_length",len:b166.length};
-    }
-    if (b166[0] !== 0x55 || b166[1] !== 0xAA ||
-        b166[2] !== 0xEB || b166[3] !== 0x90) {
-        return {ok:false,reason:"jk_header",len:b166.length};
-    }
-    const type166 = b166[4];
-    if (type166 !== 1 && type166 !== 2) {
-        return {ok:false,reason:"jk_type",len:b166.length};
-    }
-    let sum166 = 0;
-    for (let j166 = 0; j166 < 299; j166++) {
-        sum166 = (sum166 + b166[j166]) & 0xFF;
-    }
-    if (sum166 !== b166[299]) {
-        return {ok:false,reason:"jk_checksum",len:b166.length,type:type166};
-    }
-    if (b166.length === 300) {
-        // Native 300-byte JK reply: NO ACK, therefore CRC is unavailable.
-        return {ok:true,profile:"jk300",type:type166,address:null};
-    }
-    if (b166[301] !== 0x10 || b166[302] !== 0x16 ||
-        b166[304] !== 0 || b166[305] !== 1) {
-        return {ok:false,reason:"ack_shape",len:308,type:type166};
-    }
-    if (b166[303] !== (type166 === 1 ? 0x1E : 0x20)) {
-        return {ok:false,reason:"ack_register",len:308,type:type166};
-    }
-    if (b166[300] > 15) {
-        return {ok:false,reason:"ack_address",len:308,type:type166};
-    }
-    let crc166 = 0xFFFF;
-    for (let j166 = 300; j166 < 306; j166++) {
-        crc166 ^= b166[j166];
-        for (let bit166 = 0; bit166 < 8; bit166++) {
-            crc166 = (crc166 & 1) ?
-                ((crc166 >>> 1) ^ 0xA001) : (crc166 >>> 1);
-        }
-    }
-    if ((crc166 & 0xFFFF) !== (b166[306] | (b166[307] << 8))) {
-        return {ok:false,reason:"ack_crc",len:308,type:type166};
-    }
-    if (type166 === 1) {
-        const setupAddress166 = b166.readUInt32LE(270);
-        if (setupAddress166 > 15) {
-            return {ok:false,reason:"setup_address",len:308,type:type166};
-        }
-        if (setupAddress166 !== b166[300]) {
-            return {ok:false,reason:"setup_ack_mismatch",len:308,type:type166};
-        }
-    }
-    return {ok:true,profile:"jk308",type:type166,address:b166[300]};
-}
-
+// The pure protocol gate is emitted by community/protocol-integrity.cjs.
 function issue1668GateRecord(result166) {
     try {
         const key166 = "issue1668_integrity_gate";

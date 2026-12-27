@@ -8,7 +8,7 @@ for (const file of ['Dockerfile', 'standalone/Dockerfile']) {
   test(file + ' uses npm-12-compatible install and native rebuild flags', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     assert.doesNotMatch(source, /--(?:unsafe-perm|build-from-source)\b/);
-    assert.match(source, /&& npm install\s+\\/);
+    assert.match(source, /&& npm ci\s+\\/);
     assert.match(source, /&& npm_config_build_from_source=true npm rebuild @serialport\/bindings-cpp\s+\\/);
     assert.ok(source.indexOf('npm rebuild @serialport/bindings-cpp') < source.indexOf('apk del --no-cache --purge .build-dependencies'));
   });

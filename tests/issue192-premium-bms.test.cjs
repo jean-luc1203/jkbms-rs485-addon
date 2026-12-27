@@ -1,10 +1,11 @@
 'use strict';
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),vm=require('node:vm'),assert=require('node:assert/strict');
-const base=path.resolve(__dirname,'../rootfs/etc/node-red/flows.json');
+const {readEffectiveCommunityFlow}=require('./helpers/effective-flow.cjs');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'issue192-'));
 const target=path.join(dir,'flows.json');
 try {
-  fs.copyFileSync(base,target);
+  // Verify original upstream patch on the effective HA community flow.
+  fs.writeFileSync(target,JSON.stringify(readEffectiveCommunityFlow()));
   const patchSource=fs.readFileSync(path.resolve(__dirname,'../issue192_patch.cjs'),'utf8');
   const patchTemp=path.join(dir,'issue192_patch.cjs');
   const patched=patchSource.replace("const path = '/etc/node-red/flows.json';", 'const path = '+JSON.stringify(target)+';');

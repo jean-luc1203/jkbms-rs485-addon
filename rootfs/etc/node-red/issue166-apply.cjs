@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const {inlineForNodeRed} = require('./community/protocol-integrity.cjs');
 
 const [sourcePath, targetPath] = process.argv.slice(2);
 if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath)) {
@@ -215,7 +216,7 @@ injectDecoder166(
 
 // DEV166.8: strict body checksum and ACK CRC gate, BEFORE the Broadcast
 // decoder can queue/publish any data. Modbus polls and Active Polling untouched.
-const strictGateSnippet166 = fs.readFileSync(
+const strictGateSnippet166 = inlineForNodeRed('broadcast') + fs.readFileSync(
     path.join(__dirname, 'issue166-strict-gate-snippet.js'), 'utf8'
 );
 if (!strictGateSnippet166.includes('ISSUE1668_INTEGRITY_GATE') ||
@@ -345,7 +346,7 @@ nodes.push(tcpTxDiagNode16610);
 byId.set(txDiagId16610, tcpTxDiagNode16610);
 // DEV166.11: reject malformed Active Polling responses BEFORE parser;
 // carry authenticated Modbus reply address through the original msg.
-const strictActive16611 = fs.readFileSync(
+const strictActive16611 = inlineForNodeRed('active') + fs.readFileSync(
     path.join(__dirname, 'issue166-active-strict-snippet.js'), 'utf8'
 );
 const mqttActive16611 = fs.readFileSync(
