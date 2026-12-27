@@ -51,3 +51,30 @@ changed. The local environment lacks Docker, so the matrix image builds and
 ARM64/native Alpine runtime still need verification on a runner.
 No new release/package will be distributed without checking the separate
 licensing rights for any restricted components and obtaining Adam's approval.
+
+## Stage 2: receive-only Broadcast framing module
+
+The preceding candidate subsequently passed the regression job and all four
+CI image builds (HA and standalone, amd64 and arm64). This iteration moves the
+existing Broadcast stream scanner into `community/broadcast-framer.cjs`. Its
+input is the concatenated buffer and previous poll identity; its output is
+frames, retained bytes, poll identifiers and diagnostic counts. A small
+Node-RED adapter preserves the original context keys, warnings and telemetry.
+Both build paths inline the same tested code; no new runtime dependency,
+MQTT topic, route, address rule or configuration value is introduced.
+
+The 96-test local suite passes. Regression coverage compares the generated
+Function against the immutable upstream Function at every split of a
+multi-BMS stream, across malformed/truncated frames and buffer trimming, and
+in seeded multi-call streams. An optional `PREVIOUS_EFFECTIVE_FLOW` comparison
+also verified all diagnostic state/counters and log output against the previous
+generated flow. The pristine source and all downstream nodes are unchanged.
+
+This is structural parity, **not** a claim that the inherited framing is
+correct for every TCP segmentation. In particular, the original code can
+discard an unfinished JK header (fewer than four bytes) or short poll prefix
+when no full delimiter is available. The final JK reply also waits for the
+next delimiter. These behaviors remain unchanged here; improving them requires
+a separate deliberate regression-tested change and representative real frame
+captures. All traffic remains passive in Broadcast mode. Neither the live
+add-on nor any Premium feature was touched.

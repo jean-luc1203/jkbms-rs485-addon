@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const {inlineForNodeRed} = require('./community/protocol-integrity.cjs');
+const {inlineBroadcastFramer} = require('./community/broadcast-framer.cjs');
 
 const [sourcePath, targetPath] = process.argv.slice(2);
 if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath)) {
@@ -44,35 +45,36 @@ framer166.func = framer166.func.replace(
     framerAnchor166,
     'if (frames.length > 0) {\n' + integritySnippet166 + '\n    let s = flow.get("diag_serial_stats")'
 );
-// DEV166.5: account for byte discards WITHOUT changing the parser decisions.
+// Replace only the original receive-only framing implementation. Preserve the
+// existing flow state, warning text, diagnostics and all downstream identities.
 function injectFramer166(anchor, replacement, label) {
     if (framer166.func.split(anchor).length !== 2) {
         throw new Error('Issue166 Framer instrumentation anchor changed: ' + label);
     }
     framer166.func = framer166.func.replace(anchor, replacement);
 }
-injectFramer166(
-    'buf = Buffer.concat([buf, incoming]);',
-    'buf = Buffer.concat([buf, incoming]);\n' +
-    'const issue166BufferStartBytes = buf.length;\n' +
-    'let issue166ShortHeaders = 0;\n' +
-    'let issue166Trims = 0;\n' +
-    'let issue166TrimmedBytes = 0;',
-    'incoming buffer'
-);
-injectFramer166(
-    '            // faux header ou fragment trop court\n            i += 1;',
-    '            // faux header ou fragment trop court\n' +
-    '            issue166ShortHeaders++;\n            i += 1;',
-    'short candidate'
-);
-injectFramer166(
-    'if (buf.length > MAX_BUFFER) {\n    node.warn(',
-    'if (buf.length > MAX_BUFFER) {\n' +
-    '    issue166Trims++;\n' +
-    '    issue166TrimmedBytes += buf.length - 4096;\n    node.warn(',
-    'buffer trimming'
-);
+const framerStart = framer166.func.indexOf('function normalizeToBuffer(value)');
+const framerEnd = framer166.func.indexOf('// Stocker explicitement comme Buffer');
+if (framerStart < 0 || framerEnd <= framerStart ||
+    framer166.func.indexOf('function normalizeToBuffer(value)', framerStart + 1) !== -1 ||
+    framer166.func.indexOf('// Stocker explicitement comme Buffer', framerEnd + 1) !== -1) {
+    throw new Error('Broadcast framer baseline boundaries changed');
+}
+framer166.func = framer166.func.slice(0, framerStart) + inlineBroadcastFramer() + `
+let buf = normalizeToBuffer(flow.get("rs485_buffer")) || Buffer.alloc(0);
+let incoming = normalizeToBuffer(msg.payload);
+if (!incoming) {
+    node.warn("Broadcast RS485 Framer received non-buffer payload, ignoring");
+    return null;
+}
+buf = Buffer.concat([buf, incoming]);
+const issue166BufferStartBytes = buf.length;
+const result = scanBroadcast(buf, flow.get("last_modbus_slave_broadcast"));
+buf = result.buf;
+const {frames, issue166ShortHeaders, issue166Trims, issue166TrimmedBytes} = result;
+for (const slave of result.pollSlaves) flow.set("last_modbus_slave_broadcast", slave);
+if (result.trimWarning) node.warn(result.trimWarning);
+` + framer166.func.slice(framerEnd);
 const framingSnippet166 = fs.readFileSync(
     path.join(__dirname, 'issue166-framing-snippet.js'), 'utf8'
 );
