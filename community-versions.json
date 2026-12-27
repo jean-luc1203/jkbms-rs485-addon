@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "development_stage": 8,
+  "development_stage": 9,
   "base_addon_version": "4.1.15-gaszu.1",
   "status": "unreleased development candidate; not an add-on release",
   "files": {
@@ -17,8 +17,8 @@
       "sha256": "baaf0acacadfe63f9c4cd08a323901f2ddb6e9137b3abd0f55673820f4eba9c8"
     },
     "rootfs/etc/node-red/issue166-apply.cjs": {
-      "last_changed_stage": 7,
-      "sha256": "91a83ab7f7976cf7b87ae5f6c888d2c3eb5ec72854d68d29a82f283e5f0fd171"
+      "last_changed_stage": 9,
+      "sha256": "13913eeae454272bd6f7ae96e93003aff1b464ef2cb75292c5809c2fbe07677b"
     },
     "tests/broadcast-capture-replay.test.cjs": {
       "last_changed_stage": 5,
@@ -47,6 +47,22 @@
     "tests/multipack-boundaries.test.cjs": {
       "last_changed_stage": 8,
       "sha256": "be8e3d46906a730e9bcccce431ffd7da36013f5446902c7a5cdb86294ce43998"
+    },
+    "rootfs/etc/node-red/community/broadcast-session.cjs": {
+      "last_changed_stage": 9,
+      "sha256": "5cc4098bec922d0f3e55796b5d2b2389f7cc5dfe710fbeaa01a76a6a7d8b6612"
+    },
+    "tests/broadcast-session.test.cjs": {
+      "last_changed_stage": 9,
+      "sha256": "78b680266093329abcbaa2c60bcb199060eff092ae4d8dd1042eeeb574a8abd1"
+    },
+    "tests/broadcast-session-loopback.test.cjs": {
+      "last_changed_stage": 9,
+      "sha256": "083b1ef13b1808e00682193690b9ba6b75a1c1cac05f216a60868d546ce03903"
+    },
+    ".github/workflows/ci.yml": {
+      "last_changed_stage": 9,
+      "sha256": "03188aac34982f22babd2974a731f57a30bb910c855321d6c270c682e37cac43"
     }
   }
 }

@@ -27,7 +27,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Community regression and effective flow
         run: |
-          npm test
+          RUN_PINNED_TCP_LOOPBACK=1 npm test
           npm run build:flow
           node -e "JSON.parse(require('node:fs').readFileSync('dist/flows-community.json'))"
       - name: Verify native serialport dependency loads

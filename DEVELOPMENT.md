@@ -358,3 +358,73 @@ module or runtime flow changes in stage 8. Manifest tracks the new test
 file's revision and fingerprint. No deletions: legacy reference files and
 existing tests remain necessary. No live HA/BMS, real transport traffic,
 deployment, release, or upstream repository edits were performed.
+
+## Stage 9: isolate TCP Broadcast receive sessions
+
+Stage 8 passed all five CI jobs. Inspection of the pinned
+`node-red-contrib-tcp-client2@1.2.0` shows binary receive messages contain
+only `payload` (no socket/session ID). It emits yellow-dot
+"Connecting to …" immediately before opening a socket, green-dot
+"Connected to …" after connection, blue-ring "closed" on explicit closure,
+and red-ring "Maximum retries reached …" on terminal failure. The previous
+effective flow had no scoped status observer for this TCP client. An
+automatic reconnect could therefore preserve `rs485_buffer`,
+`last_modbus_slave_broadcast`, and the decoder's 12-second pending DATA.
+
+The previous generated Function simulation reproduces two problems on
+synthetic messages: an old full 308-byte DATA awaiting its next delimiter
+is emitted when the new connection's first frame arrives; a pending 300-byte
+DATA from address 2 is relabelled as address 4 by a SETUP arriving after a
+three-second gap across the unobserved reconnect. Both are now prevented
+at the observed TCP boundary, without changing ordinary Legacy 300-byte
+pairing within one connection.
+
+The generated graph adds only a status node scoped to the existing
+TCP client `ca2e41c5da775228`. In Broadcast-over-gateway mode, the Framer
+observes those connection-boundary statuses, increments an internal epoch,
+clears the retained tail and poll identity and accounts abandoned bytes in
+existing framing diagnostics. It accepts actual connected status separately.
+The existing TCP ingress tags received messages with the epoch and drops
+new raw chunks while a previously observed connection is closed/connecting.
+The decoder rejects queued framed messages with obsolete epochs and
+invalidates pending DATA from another connection; the internal epoch is
+removed before decoded payloads are emitted. First TCP input after an
+upgrade cannot concatenate an old untagged retained tail. Serial and Active
+Polling paths are not intentionally changed. Reconnect commands, timing,
+MQTT topics, BMS addressing rules, configuration and Premium remain unchanged.
+
+This is protection at **observed** connection boundaries, not a guarantee
+that the third-party TCP node identifies all old-socket bytes delivered late
+after a new connection is established. The transport does not provide a
+socket ID on incoming binary messages. The test corpus does not establish
+all serial/TCP mode-switch or firmware behavior; representative hardware
+captures remain required.
+
+Validation now includes deterministic synthetic Function-node tests of
+the old bug and the new epoch isolation, pending DATA, queued raw/framed
+messages, ready-state guard, serial/Active exemption, unchanged same-session
+fallback and byte conservation. The optional previous flow comparison uses
+`PREVIOUS_SESSION_EFFECTIVE_FLOW` with the locally generated stage-8 flow.
+
+A separate actual Node-RED loopback regression runs with the integrity-locked
+npm dependencies. It constructs a deliberately minimal isolated flow only on
+127.0.0.1, with the original TCP client, actual scoped status node, ingress,
+Framer and decoder, and a synthetic TCP server. It forces two automatic
+reconnects (the original client retry interval is unchanged) and observes
+only the new DATA marker 22 and new SETUP marker 34, never stale markers 11
+or 31. This passed twice locally. It is not a physical BMS/network test:
+there is no MQTT broker, HA API, production flow or BMS command in the harness.
+CI enables it explicitly after npm ci.
+
+```sh
+RUN_PINNED_TCP_LOOPBACK=1 npm test
+```
+
+All 123 tests passed locally with both pinned upstream references, the
+previous stage-8 effective flow and real local loopback enabled. Standard CI
+runs 118 tests and explicitly skips the five external/previous-source
+comparisons. The whole generated flow changes only the intended three Function
+bodies plus one scoped status node (591 to 592 nodes), with existing wiring
+and metadata unchanged. All prior standard tests retained; updated manifest
+fingerprints cover the new session module, generator, tests and CI workflow. No obsolete runtime or
+reference files were deleted. No live HA changes or release publication.

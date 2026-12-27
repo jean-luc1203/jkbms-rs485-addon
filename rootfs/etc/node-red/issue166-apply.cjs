@@ -11,6 +11,8 @@ const {inlineBroadcastMqttIdentity} = require('./community/broadcast-mqtt-identi
 
 const {inlineBroadcastWatchdog, inlineDelayedBroadcastConnect, initializeBroadcastWatchdog} = require('./community/broadcast-watchdog.cjs');
 
+const {inlineSessionFramer, inlineTcpIngress, inlineDecoderSessionCheck} = require('./community/broadcast-session.cjs');
+
 const [sourcePath, targetPath] = process.argv.slice(2);
 if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath)) {
     throw new Error('Usage: issue166-apply.cjs SOURCE_FLOWS TARGET_FLOWS (paths must differ)');
@@ -95,7 +97,7 @@ if (framerStart < 0 || framerEnd <= framerStart ||
     framer166.func.indexOf('// Stocker explicitement comme Buffer', framerEnd + 1) !== -1) {
     throw new Error('Broadcast framer baseline boundaries changed');
 }
-framer166.func = framer166.func.slice(0, framerStart) + inlineBroadcastFramer() + `
+framer166.func = framer166.func.slice(0, framerStart) + inlineBroadcastFramer() + inlineSessionFramer() + `
 let buf = normalizeToBuffer(flow.get("rs485_buffer")) || Buffer.alloc(0);
 let incoming = normalizeToBuffer(msg.payload);
 if (!incoming) {
@@ -142,6 +144,32 @@ injectFramer166(
     pollSnippet166 + '\n    let s = flow.get("diag_serial_stats")',
     'per-address Modbus poll register counter'
 );
+
+// Stage 9: use the actual tcp-client2 status boundary, not a time gap.
+// Status messages bypass framing and never reach downstream publishers.
+injectFramer166(
+    'return [frames.map(f => ({ payload: f }))];',
+    'return [frames.map(f => messageTcpEpoch === undefined ? {payload:f} : ' +
+    '{payload:f,_gaszu_broadcast_tcp_epoch:messageTcpEpoch})];',
+    'transport epoch on internal framed message'
+);
+const tcpIngress166 = byId.get('d3ea31d9a994c96c');
+const tcpClient166 = byId.get('ca2e41c5da775228');
+const tcpStatusId = 'gaszu_bcast_tcp_status';
+if (!tcpIngress166 || tcpIngress166.func !== 'msg._transport = "tcp";\nreturn msg;' ||
+    !tcpClient166 || tcpClient166.type !== 'tcp-client' ||
+    tcpIngress166.z !== framer166.z || tcpClient166.z !== framer166.z ||
+    byId.has(tcpStatusId)) {
+    throw new Error('Broadcast TCP session baseline mismatch');
+}
+tcpIngress166.func = inlineTcpIngress();
+const tcpStatusNode166 = {
+    id:tcpStatusId,type:'status',z:framer166.z,
+    name:'Broadcast TCP session boundary',scope:[tcpClient166.id],
+    x:390,y:800,wires:[[framer166.id]]
+};
+nodes.push(tcpStatusNode166);
+byId.set(tcpStatusId,tcpStatusNode166);
 
 // DEV166.6: audit the decoder's EXISTING pairing decisions without changing them.
 const decoder166 = byId.get('86a0f48a516a10b6');
@@ -212,6 +240,19 @@ injectDecoder166(
     'let outputFrames = [];\n' + directRoutingSnippet166,
     'direct DATA address resolver and counters'
 );
+injectDecoder166(
+    "const pendingDataKey = 'jkbms_pending_data';",
+    inlineDecoderSessionCheck() + "\nconst pendingDataKey = 'jkbms_pending_data';",
+    'reject old framed TCP epoch'
+);
+injectDecoder166(
+    'let pendingData = context.get(pendingDataKey) || null;',
+    'let pendingData = context.get(pendingDataKey) || null;\n' +
+    'if (pendingData && pendingData._gaszu_broadcast_tcp_epoch !== incomingTcpEpoch) {\n' +
+    '    issue1667RouteEvent("stale_pending_cleared", null, null);\n' +
+    '    pendingData = null;\n    context.set(pendingDataKey, null);\n}',
+    'discard pending DATA from another connection'
+);
 // The pre-existing global pendingData may survive an add-on update. Never
 // reassign pre-DEV166.7 stale bytes to a different BMS after this upgrade.
 injectDecoder166(
@@ -257,6 +298,12 @@ injectDecoder166(
     'bounded legacy fallback pending lifetime'
 );
 injectDecoder166(
+    '        context.set(pendingDataKey, pendingData);',
+    '        if (incomingTcpEpoch !== undefined) pendingData._gaszu_broadcast_tcp_epoch = incomingTcpEpoch;\n' +
+    '        context.set(pendingDataKey, pendingData);',
+    'tag only TCP pending DATA'
+);
+injectDecoder166(
     '        issue166AuditPairing("setup", frame, pendingData, bmsNumber);',
     '        issue1667RouteEvent("setup", bmsNumber, null);\n' +
     '        if (pendingData) {\n' +
@@ -270,6 +317,7 @@ injectDecoder166(
     '        if (pendingData) {\n' +
     '            // DEV166.7 internal fallback metadata must not enter downstream.\n' +
     '            delete pendingData._issue1667_fallback_ts;\n' +
+    '            delete pendingData._gaszu_broadcast_tcp_epoch;\n' +
     '            pendingData.bms_numero = bmsNumber;',
     'remove internal timestamp from published Legacy fallback DATA'
 );
