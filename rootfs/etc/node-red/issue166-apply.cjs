@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const {inlineForNodeRed} = require('./community/protocol-integrity.cjs');
+const {inlineForNodeRed, inlineBroadcastRoutingIdentity} = require('./community/protocol-integrity.cjs');
 const {inlineBroadcastFramer} = require('./community/broadcast-framer.cjs');
 const {inlineBroadcastMqttIdentity} = require('./community/broadcast-mqtt-identity.cjs');
 
@@ -143,7 +143,7 @@ injectFramer166(
 
 // DEV166.6: audit the decoder's EXISTING pairing decisions without changing them.
 const decoder166 = byId.get('86a0f48a516a10b6');
-const pairingSnippet166 = fs.readFileSync(
+let pairingSnippet166 = fs.readFileSync(
     path.join(__dirname, 'issue166-pairing-snippet.js'), 'utf8'
 );
 if (!decoder166 || decoder166.type !== 'function' ||
@@ -156,6 +156,19 @@ function injectDecoder166(anchor, replacement, label) {
     }
     decoder166.func = decoder166.func.replace(anchor, replacement);
 }
+// Stage 6: consolidate the two legacy 308-byte ACK address readers onto
+// the same checksum primitives without changing their distinct policies.
+// Preserve the original snippet files for independent differential tests.
+const pairingStart = 'const address166 = (b166, expectedKind166) => {';
+const pairingEnd = '        const dataAddress166 = kind166 === "data" ?';
+if (pairingSnippet166.split(pairingStart).length !== 2 ||
+    pairingSnippet166.split(pairingEnd).length !== 2 ||
+    pairingSnippet166.indexOf(pairingStart) >= pairingSnippet166.indexOf(pairingEnd)) {
+    throw new Error('Broadcast pairing identity baseline mismatch');
+}
+pairingSnippet166 = pairingSnippet166.slice(0, pairingSnippet166.indexOf(pairingStart)) +
+    'const address166 = pairingAckAddress;\n' +
+    pairingSnippet166.slice(pairingSnippet166.indexOf(pairingEnd));
 injectDecoder166(
     'let outputFrames = [];',
     'let outputFrames = [];\n' + pairingSnippet166,
@@ -175,13 +188,23 @@ injectDecoder166(
 );
 // DEV166.7: assign reliable per-frame DATA identities from the Modbus trailer.
 // No whole-frame strict checksum/CRC gate is introduced in this version.
-const directRoutingSnippet166 = fs.readFileSync(
+let directRoutingSnippet166 = fs.readFileSync(
     path.join(__dirname, 'issue166-direct-routing-snippet.js'), 'utf8'
 );
 if (!directRoutingSnippet166.includes('ISSUE1667_ROUTING') ||
     !directRoutingSnippet166.includes('function issue1667DataAddress(')) {
     throw new Error('Issue166 direct DATA routing snippet missing or invalid');
 }
+const directStart = 'function issue1667DataAddress(b166) {';
+const directEnd = '// Bounded, passive-style routing statistics';
+if (directRoutingSnippet166.split(directStart).length !== 2 ||
+    directRoutingSnippet166.split(directEnd).length !== 2 ||
+    directRoutingSnippet166.indexOf(directStart) >= directRoutingSnippet166.indexOf(directEnd)) {
+    throw new Error('Broadcast direct identity baseline mismatch');
+}
+directRoutingSnippet166 = directRoutingSnippet166.slice(0, directRoutingSnippet166.indexOf(directStart)) +
+    inlineBroadcastRoutingIdentity() +
+    directRoutingSnippet166.slice(directRoutingSnippet166.indexOf(directEnd));
 injectDecoder166(
     'let outputFrames = [];',
     'let outputFrames = [];\n' + directRoutingSnippet166,

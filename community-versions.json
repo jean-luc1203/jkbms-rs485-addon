@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "development_stage": 6,
+  "base_addon_version": "4.1.15-gaszu.1",
+  "status": "unreleased development candidate; not an add-on release",
+  "files": {
+    "rootfs/etc/node-red/community/broadcast-framer.cjs": {
+      "last_changed_stage": 3,
+      "sha256": "e05cc08bc2439201fdefe5f25060ed93342ae4878407db667e54d1a8657da743"
+    },
+    "rootfs/etc/node-red/community/broadcast-mqtt-identity.cjs": {
+      "last_changed_stage": 4,
+      "sha256": "a0586fc40d0f31d0eb22d222823d17609205a84a0b47e20f3dbf0eb13395dc68"
+    },
+    "rootfs/etc/node-red/community/protocol-integrity.cjs": {
+      "last_changed_stage": 6,
+      "sha256": "baaf0acacadfe63f9c4cd08a323901f2ddb6e9137b3abd0f55673820f4eba9c8"
+    },
+    "rootfs/etc/node-red/issue166-apply.cjs": {
+      "last_changed_stage": 6,
+      "sha256": "41ec3e44ae5eb90f4a768c31c82ad942b89d614d48db4d8cf319949ef9ab5764"
+    },
+    "tests/broadcast-capture-replay.test.cjs": {
+      "last_changed_stage": 5,
+      "sha256": "292e72813fe5adeece5080fc8a0d939e021d0b4f199df59a633394c960c6de1a"
+    },
+    "tests/broadcast-routing-identity.test.cjs": {
+      "last_changed_stage": 6,
+      "sha256": "5ccd99156e0957f4a7a37210aa6248898c823e126666134576b281d7fa390f15"
+    },
+    "tests/helpers/broadcast-capture-replay.cjs": {
+      "last_changed_stage": 5,
+      "sha256": "eeccf8916bb375b332f1ee496e4fe51da5122de2c395386f06794fbb3d0accb0"
+    }
+  }
+}

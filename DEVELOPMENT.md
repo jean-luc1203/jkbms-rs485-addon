@@ -177,3 +177,44 @@ capture was available for this iteration. All 105 local tests, including
 the new offline replay comparisons, malformed/incomplete input handling and
 CLI privacy checks, use synthetic input. Real archived frames remain a
 deployment prerequisite.
+
+## Stage 6: common address resolution for Broadcast DATA routing and pairing
+
+Stage 5 passed regression and all four image builds. The direct DATA route
+and passive pairing observer previously contained independent copies of the
+308-byte Modbus ACK address/checksum reader. Both now use the same verified
+ACK address helper in `community/protocol-integrity.cjs` with the already
+shared CRC16 primitive. The two policies remain distinct: direct DATA's
+standalone helper verifies only the ACK (the actual decoder has already
+passed the strict JK body gate); the pairing observer independently checks
+the JK body checksum and retains its legacy ability to observe SETUP-vs-ACK
+mismatches. Neither acceptance, pending DATA lifetime, routing, nor diagnostic
+state is changed.
+
+The original reference snippets remain untouched. Two differential tests
+compare 34,044 isolated decisions and 212 full generated decoder calls
+against the original functions, including master/slaves, invalid addresses,
+single-byte mutations, ACK CRC recomputed over malformed shapes, missing
+ACK, stale/restored DATA, backwards clock, and rejection before MQTT.
+The old decoder reconstructed from the immutable snippets matched the
+previous generated decoder byte-for-byte; all 108 tests passed locally.
+The whole generated flow changes only the intended router Function body.
+No routes, discovery IDs, network settings, Premium features, or hardware
+are changed. These are offline synthetic results; physical capture evidence
+and separate release/deployment approval remain required.
+
+### Version and file inventory
+
+The new `community-versions.json` records development-stage versions and
+SHA-256 fingerprints for changed community modules, the generator and replay
+tools/tests. A regression test verifies the fingerprints and file coverage.
+The package version remains 4.1.15-gaszu.1; stage 6 is an unreleased candidate,
+not a new package or a modification of a published release.
+
+Reviewed all 149 tracked paths at stage 5 for accidentally tracked build,
+dist, backup, temporary and identical file artifacts. No safe deletion was
+identified: identical logo/icon assets are required by the HA add-on layout,
+and identical S6 service files and zero-byte dependency markers serve distinct
+runtime service paths. Original snippets are independent differential oracles.
+No files are deleted in this stage. Future removals require reference and build
+validation.

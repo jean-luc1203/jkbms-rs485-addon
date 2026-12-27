@@ -22,6 +22,42 @@ function modbusCrc16(buf, first, end) {
     return crc & 0xFFFF;
 }
 
+// Identity-only helper: a standard 308-byte reply has an independent
+// ACK trailer. This function intentionally does NOT validate the JK body
+// checksum or the SETUP payload address; callers keep their existing policy.
+function broadcastAckAddress(frame, type) {
+    if (!Buffer.isBuffer(frame) || frame.length !== 308 ||
+        frame[0] !== 0x55 || frame[1] !== 0xAA ||
+        frame[2] !== 0xEB || frame[3] !== 0x90 || frame[4] !== type)
+        return null;
+    const reg = type === 2 ? 0x20 : 0x1E;
+    if (frame[301] !== 0x10 || frame[302] !== 0x16 ||
+        frame[303] !== reg || frame[304] !== 0 ||
+        frame[305] !== 1 || frame[300] > 15) return null;
+    if (modbusCrc16(frame, 300, 306) !== (frame[306] | (frame[307] << 8)))
+        return null;
+    return frame[300];
+}
+// Direct DATA routing runs only AFTER the strict body+ACK gate. Keep its
+// legacy standalone ACK-only identity verdict unchanged.
+function issue1667DataAddress(frame) {
+    return broadcastAckAddress(frame, 2);
+}
+// The passive pairing observer uses its own body-validity check for pending
+// DATA and SETUP messages, including restored context from earlier runs.
+// Do not substitute the strict SETUP gate: the observer records mismatches.
+function pairingAckAddress(frame, expectedKind) {
+    const id = broadcastAckAddress(frame, expectedKind === "data" ? 2 : 1);
+    if (id === null || jkSum8(frame, 0, 299) !== frame[299]) return null;
+    return id;
+}
+function inlineBroadcastRoutingIdentity() {
+    // Shared CRC/sum primitives are already inlined by the strict gate in
+    // this same Function node. Declarations are hoisted before use.
+    return [broadcastAckAddress, issue1667DataAddress, pairingAckAddress]
+        .map(fn => fn.toString()).join('\n') + '\n';
+}
+
 function issue1668CheckReply(b166) {
     if (!Buffer.isBuffer(b166)) return {ok:false,reason:"not_buffer"};
     if (b166.length !== 308 && b166.length !== 300) {
@@ -122,4 +158,5 @@ function inlineForNodeRed(mode) {
     if (!gate) throw new Error('Unsupported community protocol mode: ' + mode);
     return [jkSum8, modbusCrc16, gate].map(fn => fn.toString()).join('\n') + '\n';
 }
-module.exports = {jkSum8, modbusCrc16, issue1668CheckReply, issue16611Identity, inlineForNodeRed};
+module.exports = {jkSum8, modbusCrc16, issue1668CheckReply, issue16611Identity, inlineForNodeRed,
+    issue1667DataAddress, pairingAckAddress, inlineBroadcastRoutingIdentity};
