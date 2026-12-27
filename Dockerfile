@@ -12,6 +12,8 @@ WORKDIR /opt
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Setup base
+# npm 12 rejects legacy CLI flags (upstream issue #205). Pass the
+# native build preference only to the serialport rebuild via environment.
 RUN apk update \
     && apk add --no-cache --upgrade \
         musl \
@@ -44,11 +46,10 @@ RUN apk update \
         --no-fund \
         --no-update-notifier \
         --omit=dev \
-        --unsafe-perm \
         --fetch-timeout=300000 \
         --fetch-retry-mintimeout=20000 \
         --fetch-retry-maxtimeout=120000 \
-    && npm rebuild --build-from-source @serialport/bindings-cpp \
+    && npm_config_build_from_source=true npm rebuild @serialport/bindings-cpp \
     && npm cache clear --force \
     && echo "StrictHostKeyChecking no" >> /etc/ssh/ssh_config \
     && apk del --no-cache --purge .build-dependencies \

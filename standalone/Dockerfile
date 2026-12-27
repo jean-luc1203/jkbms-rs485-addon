@@ -13,6 +13,8 @@ WORKDIR /usr/src/node-red
 COPY package.json /usr/src/node-red/package.json
 
 # Install dependencies declared in package.json
+# npm 12 rejects legacy CLI flags (upstream issue #205). Pass the
+# native build preference only to the serialport rebuild via environment.
 RUN apk add --no-cache --virtual .build-dependencies \
     build-base \
     linux-headers \
@@ -22,8 +24,7 @@ RUN apk add --no-cache --virtual .build-dependencies \
         --no-fund \
         --no-update-notifier \
         --omit=dev \
-        --unsafe-perm \
-    && npm rebuild --build-from-source @serialport/bindings-cpp \
+    && npm_config_build_from_source=true npm rebuild @serialport/bindings-cpp \
     && npm cache clear --force \
     \
     && apk del --no-cache --purge .build-dependencies \
