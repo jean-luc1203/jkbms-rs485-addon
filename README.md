@@ -1,3 +1,9 @@
+> ![GASZU repository mark](assets/branding/gaszu-logo-128.png)
+>
+> **GASZU fork / mirror** — this repository copy is hosted under [gaszu](https://github.com/gaszu). The original project and its authorship remain with [jean-luc1203/jkbms-rs485-addon](https://github.com/jean-luc1203/jkbms-rs485-addon). This is a repository-level mark only; it does not rebrand the upstream application, claim its authorship, or imply endorsement.
+>
+> The mark does not apply to SmartPhoton Premium dashboards, assets, activation, or commercial components. All original license terms remain in place.
+
 # JK-BMS wired management — gaszu fork
 
 An independently maintained, non-commercial Home Assistant add-on fork by **Adam Gasz (gaszu)**, developed from the original code by **Jean-Luc Martinelli / SmartPhoton**.
