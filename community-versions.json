@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "development_stage": 6,
+  "development_stage": 7,
   "base_addon_version": "4.1.15-gaszu.1",
   "status": "unreleased development candidate; not an add-on release",
   "files": {
@@ -17,8 +17,8 @@
       "sha256": "baaf0acacadfe63f9c4cd08a323901f2ddb6e9137b3abd0f55673820f4eba9c8"
     },
     "rootfs/etc/node-red/issue166-apply.cjs": {
-      "last_changed_stage": 6,
-      "sha256": "41ec3e44ae5eb90f4a768c31c82ad942b89d614d48db4d8cf319949ef9ab5764"
+      "last_changed_stage": 7,
+      "sha256": "91a83ab7f7976cf7b87ae5f6c888d2c3eb5ec72854d68d29a82f283e5f0fd171"
     },
     "tests/broadcast-capture-replay.test.cjs": {
       "last_changed_stage": 5,
@@ -31,6 +31,18 @@
     "tests/helpers/broadcast-capture-replay.cjs": {
       "last_changed_stage": 5,
       "sha256": "eeccf8916bb375b332f1ee496e4fe51da5122de2c395386f06794fbb3d0accb0"
+    },
+    "rootfs/etc/node-red/community/broadcast-watchdog.cjs": {
+      "last_changed_stage": 7,
+      "sha256": "c56b17bfbc15611aad1dc5aedada7a6814759593aadf671df41fdaec76c67a53"
+    },
+    "tests/issue166-ghost-bms.test.cjs": {
+      "last_changed_stage": 7,
+      "sha256": "8e5ce3810695508ba1e14a56a3cbc30ec9202a9b9252d7c841ebb2f88c5d539a"
+    },
+    "tests/broadcast-watchdog.test.cjs": {
+      "last_changed_stage": 7,
+      "sha256": "7490372a24dd79bec01b23388cf2ad3ffead93bc5885e29fe0795c1d8e6ac3ac"
     }
   }
 }

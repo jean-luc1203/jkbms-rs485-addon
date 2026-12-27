@@ -9,6 +9,8 @@ const {inlineForNodeRed, inlineBroadcastRoutingIdentity} = require('./community/
 const {inlineBroadcastFramer} = require('./community/broadcast-framer.cjs');
 const {inlineBroadcastMqttIdentity} = require('./community/broadcast-mqtt-identity.cjs');
 
+const {inlineBroadcastWatchdog, inlineDelayedBroadcastConnect, initializeBroadcastWatchdog} = require('./community/broadcast-watchdog.cjs');
+
 const [sourcePath, targetPath] = process.argv.slice(2);
 if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath)) {
     throw new Error('Usage: issue166-apply.cjs SOURCE_FLOWS TARGET_FLOWS (paths must differ)');
@@ -508,16 +510,12 @@ if (!broadcastWatchdog16612 ||
     !activeWatchdog16612.func.includes("lastDataTs_master")) {
     throw new Error('Issue166.12 watchdog baseline topology or tcp-client2 mismatch');
 }
-broadcastWatchdog16612.func = broadcastWatchdog16612.func
-    .replace(baselineTimeout16612,
-        "// DEV166.12: this tcp-client2 watchdog is for gateway Broadcasting ONLY.\n" +
-        "if (global.get('bms_broadcasting') !== true ||\n" +
-        "    global.get('use_gateway') !== true) return null;\n\n" +
-        baselineTimeout16612)
-    .replace(baselineAction16612,"action: 'close',")
-    .replace(baselineWarn16612,
-        "node.warn('ISSUE16612_TCP_WATCHDOG broadcast gateway: no data since ' +" +
-        " Math.round(elapsed/1000) + 's; close then reconnect');");
+// Stage 7 / #202: recover even if no bytes have arrived yet, and keep
+// retry timing independent from real data. A delayed reconnect may only
+// target the same endpoint in the same Broadcasting-over-gateway mode.
+broadcastWatchdog16612.func = inlineBroadcastWatchdog();
+broadcastWatchdog16612.initialize = initializeBroadcastWatchdog;
+broadcastReconnect16612.func = inlineDelayedBroadcastConnect();
 broadcastWatchdog16612.name =
     'DEV166.12 Watchdog Broadcast TCP only';
 // Preserve the original Legacy 1891 dashboard URL for single-addon live testing.

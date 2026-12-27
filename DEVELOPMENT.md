@@ -218,3 +218,50 @@ and identical S6 service files and zero-byte dependency markers serve distinct
 runtime service paths. Original snippets are independent differential oracles.
 No files are deleted in this stage. Future removals require reference and build
 validation.
+
+## Stage 7: Broadcast gateway watchdog recovery (#202)
+
+Stage 6 passed all five CI jobs. As an additional independent offline
+reference, inspect upstream LAB RC2 commit
+`682f8a99bb22409f39b44dd166b183c89571b4f6`. Its complete reference flow is NOT
+merged, committed or deployed; the existing pristine source stays unchanged.
+The optional tests verify the SHA-256 of that file
+`5ac0426a59b7949f7260927a27dea80b3d0370dc724982fdf359db7c21eb29a3`.
+The actual generated fork and RC2 framer/router gave identical ordered output
+and retained bytes/identity in 2,491 comparisons (each split and bytewise of
+a synthetic 2,489-byte stream with valid/invalid, 300/308-byte replies).
+
+Confirmed in a deterministic simulator: the stage 6 watchdog could never
+retry if no byte arrived after startup. After a later outage it reset
+`lastDataTs` to zero, hence could not retry again if reconnection failed.
+Its delayed connect also read the current endpoint unconditionally, even
+if the relevant mode or endpoint changed during those two seconds.
+
+The new independent `community/broadcast-watchdog.cjs` module separates
+retry time from actual receive time. It arms after a cold start, retries
+no faster than once per 120 s when no bytes arrive, retains the actual
+`lastDataTs`, and verifies mode and configured endpoint before sending the
+delayed connect action. At initialization only watchdog timing is reset,
+not BMS data or configuration. The existing 30 s tick, 2 s delay, tcp-client2
+close/connect actions, transport mode, routes and Active Polling watchdog
+remain unchanged. The two intentionally corrected legacy assertions now
+assert the captured endpoint on delayed connect and preservation of the
+actual last-data timestamp instead of requiring the known bug.
+
+All 113 local tests passed with the optional pinned RC2 oracle; standard
+regression has 111 passes and two explicitly skipped external-reference tests.
+Watchdog and delayed connect outputs, state and warnings matched RC2 in 16
+deterministic lifecycle comparisons, including no data, retries, endpoint
+changes and clock rollback. The generated flow retains all 591 nodes, with
+only the intended watchdog Function/initialize and delayed-connect Function
+changed. The test corpus is synthetic; it is not proof of actual TCP
+reconnects, field captures or deployed behavior. No live HA changes, new BMS
+commands, Premium changes, releases or file deletions. Updated module/generator
+and test revision hashes are in the version manifest.
+
+Optional offline reference validation (use only a previously retrieved,
+authorized local file; never invoke a live gateway client):
+
+```sh
+PINNED_RC2_FLOW=/private/rc2-flow-reference.json npm test
+```

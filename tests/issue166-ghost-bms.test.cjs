@@ -1194,8 +1194,9 @@ test('DEV166.12 Broadcast TCP timeout emits supported close then connect',()=>{
   assert.deepEqual(out[0],{
     action:'close',host:'192.168.0.131',port:8887
   });
-  assert.deepEqual(out[1],{payload:'reconnect'});
-  assert.equal(r.flow.get('lastDataTs'),0);
+  assert.deepEqual(out[1],{payload:'reconnect',host:'192.168.0.131',port:8887});
+  assert.equal(r.flow.get('lastDataTs')>0,true,
+    'retry must preserve the real last-data timestamp');
   assert.equal(r.call({}),null,'stale watchdog cannot repeatedly send close');
   const delay=byId.get('ab2c8f93200ca93a');
   const connect=byId.get('32876ca350d40cd8');
@@ -1205,9 +1206,11 @@ test('DEV166.12 Broadcast TCP timeout emits supported close then connect',()=>{
   assert.deepEqual(delay.wires,[[connect.id]]);
   assert.deepEqual(connect.wires,[['ca2e41c5da775228']]);
   const connectMsg=runner(connect.id);
+  connectMsg.global.set('bms_broadcasting',true);
+  connectMsg.global.set('use_gateway',true);
   connectMsg.global.set('gateway_ip','192.168.0.131');
   connectMsg.global.set('gateway_port',8887);
-  assert.deepEqual(connectMsg.call({payload:'reconnect'}),{
+  assert.deepEqual(connectMsg.call(out[1]),{
     action:'connect',host:'192.168.0.131',port:8887
   });
 });
