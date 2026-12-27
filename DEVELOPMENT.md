@@ -137,3 +137,43 @@ nodes' routing or metadata. No runtime config, live device, transport or
 Premium logic was modified. These offline tests are not physical field
 evidence; the real capture verification and publishing approval requirements
 from earlier stages still apply.
+
+## Stage 5: offline Broadcast capture replay
+
+Stage 4 passed all five CI jobs. This validation-only iteration adds an
+offline replay helper; no production flow, Docker image configuration or
+protocol behavior is changed. The actual generated framer adapter is compared
+with the tested standalone scanner on each receive chunk, including frame
+order, poll identity and retained bytes. The generated decoder's strict gate
+counters are checked against the standalone integrity verdict for each
+completed JK reply, including rejection reason and absence of routed output
+for rejected frames. Routed DATA/SETUP identities are checked for the allowed
+range; the report contains only aggregate counts, never raw payloads or
+battery identity values.
+
+For authorized, previously archived receive chunks, use a local file
+outside the checkout (or named `*.capture.json`, which is ignored by git).
+The format is a JSON array containing one non-empty even-length hexadecimal
+string per original receive chunk, with no timestamps, credentials or other
+metadata. Do not copy raw device data into source control.
+
+```sh
+node tests/helpers/broadcast-capture-replay.cjs /private/archive.capture.json
+```
+
+The report differentiates a matching comparison, a mismatch, and insufficient
+data (including a final frame still awaiting its next delimiter). Capture
+input is bounded at 16 MiB. Only a matching comparison has a zero exit code.
+A match does NOT certify physical origin or correct battery measurements,
+the complete downstream MQTT flow, real transport reconnect behavior or the
+live installation; it simply checks the specified framing and gate paths.
+The CLI does not start Node-RED, open a socket, read HA, or send commands.
+
+Gaszu.xyz reported the installed fork 4.1.15-gaszu.1 as running, but read-only
+add-on log access failed. The reference flow's optional
+`/config/temp/broadcast-serial.txt` file-output node is disabled; we did not
+enable it, change debug options, or connect a second TCP client. No real raw
+capture was available for this iteration. All 105 local tests, including
+the new offline replay comparisons, malformed/incomplete input handling and
+CLI privacy checks, use synthetic input. Real archived frames remain a
+deployment prerequisite.
