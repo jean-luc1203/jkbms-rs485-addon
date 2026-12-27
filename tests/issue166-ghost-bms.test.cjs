@@ -4,8 +4,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const file = process.env.ISSUE166_FLOWS || path.join(__dirname, '..', 'rootfs/etc/node-red/flows.json');
-const flows = JSON.parse(fs.readFileSync(file, 'utf8'));
+const {readEffectiveCommunityFlow} = require('./helpers/effective-flow.cjs');
+const flows = process.env.ISSUE166_FLOWS ? JSON.parse(fs.readFileSync(process.env.ISSUE166_FLOWS, 'utf8')) : readEffectiveCommunityFlow();
 const byId = new Map(flows.map(n => [n.id, n]));
 const ids = {
   decoder: '86a0f48a516a10b6', extract: '74eab2ca3f15f736',
@@ -119,11 +119,15 @@ test('legacy active polling alarm publisher guards BMS IDs > 15',()=>{
   for(const id of [-488,16,327680,1.5]) assert.equal(r.call({alarms:{bms_id:id}}),null);
   assert.equal(r.flow.keys().length,0);
 });
-test('official Legacy startup applies the patch as one shell command',()=>{
-  const script = fs.readFileSync(path.join(__dirname, '..', 'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'), 'utf8');
-  const patchCall = 'node /etc/node-red/issue166-apply.cjs /etc/node-red/flows.json /config/smartphoton_jkbms/flows.json || bashio::exit.nok "Issue166 production RC flow patch failed"';
-  assert(script.includes(patchCall), 'startup must call the patcher before launching Node-RED');
-  assert(!script.includes('flows.json ' + String.fromCharCode(92, 92)), 'startup must not use an accidental doubled shell backslash');
+test('both builds generate #166 before copying the effective flow; startup never reapplies it',()=>{
+  const root = path.join(__dirname, '..');
+  const docker = fs.readFileSync(path.join(root,'Dockerfile'),'utf8');
+  const standalone = fs.readFileSync(path.join(root,'standalone/Dockerfile'),'utf8');
+  const script = fs.readFileSync(path.join(root,'rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run'),'utf8');
+  assert.match(docker,/node \/etc\/node-red\/issue166-apply\.cjs \/etc\/node-red\/flows\.json \/tmp\/flows-community\.json/);
+  assert(docker.indexOf('issue166-apply.cjs') < docker.indexOf('RUN node /opt/issue192_patch.cjs'));
+  assert.match(standalone,/node \/tmp\/jkbms-build\/issue166-apply\.cjs \/tmp\/jkbms-build\/flows\.json \/data\/flows\.json/);
+  assert(!script.includes('node /etc/node-red/issue166-apply.cjs'));
 });
 
 test('live single-addon port 1891 is consistent without changing the Legacy flow URL',()=>{
@@ -338,7 +342,7 @@ test('DEV166.5 framing counts bytes discarded even when no complete frame exists
   assert.equal(p.jk_frames,0);
 });
 
-test('DEV166.5 differential test: exact same frame outputs and retained buffers as Legacy 4.1.12 Framer',()=>{
+test('DEV166.5 fragmented stream matches unfragmented Legacy 4.1.12 Framer',()=>{
   const original=JSON.parse(fs.readFileSync(
     path.join(__dirname,'..','rootfs/etc/node-red/flows.json'),'utf8'));
   const framerBaseline=original.find(n=>n.id==='3328d11cbeec411c');
@@ -363,50 +367,52 @@ test('DEV166.5 differential test: exact same frame outputs and retained buffers 
     Buffer.from([0x55,0xaa,0xeb,0x90,1])
   ]);
   const sizes=[1,2,3,7,23,41,64,108,159,278,313,376,50,75,19,1024];
-  let p=0,i=0, expectedPolls=0;
+  const expected=before.call({payload:stream})[0];
+  const frames=[];
+  let p=0,i=0;
   while(p<stream.length) {
     const n=sizes[i++%sizes.length],buf=stream.subarray(p,p+n);
     p+=buf.length;
-    const expected=before.call({payload:buf});
     const actual=after.call({payload:buf});
-    assert.deepEqual(actual,expected,'frame outputs differ on input chunk '+i);
-    if (expected) expectedPolls += expected[0].filter(f=>f.payload.topic==='broadcast/modbus_poll').length;
-    assert.deepEqual(after.flow.get('rs485_buffer'),before.flow.get('rs485_buffer'));
-    assert.equal(after.flow.get('last_modbus_slave_broadcast'),
-      before.flow.get('last_modbus_slave_broadcast'));
-    // first_ts is initialized with Date.now() in each independently executed
-    // reference Framer: a one-millisecond difference is not a flow regression.
-    const beforeStats = {...(before.flow.get('diag_serial_stats') || {})};
-    const afterStats = {...(after.flow.get('diag_serial_stats') || {})};
-    delete beforeStats.first_ts;
-    delete afterStats.first_ts;
-    assert.deepEqual(afterStats, beforeStats);
+    if(actual)frames.push(...actual[0]);
   }
+  assert.deepEqual(frames,expected);
+  assert.deepEqual(after.flow.get('rs485_buffer'),before.flow.get('rs485_buffer'));
+  assert.equal(after.flow.get('last_modbus_slave_broadcast'),
+    before.flow.get('last_modbus_slave_broadcast'));
+  const beforeStats = {...(before.flow.get('diag_serial_stats') || {})};
+  const afterStats = {...(after.flow.get('diag_serial_stats') || {})};
+  delete beforeStats.first_ts;
+  delete afterStats.first_ts;
+  assert.deepEqual(afterStats, beforeStats);
   const framing=after.flow.get('issue166_framing_passive');
   assert(framing);
-  // Fragmented Modbus polls may be skipped by the ORIGINAL Framer.
-  // The passive observer must count actual emissions, not assume two polls arrive intact.
-  assert.equal(framing.modbus_polls,expectedPolls);
+  // Both valid polls are now detected, even with arbitrary TCP segmentation.
+  assert.equal(framing.modbus_polls,2);
   assert(framing.jk_frames>=3);
   assert(framing.discarded_bytes>0);
   assert.equal(framing.accounting_errors,0);
 });
 
-test('DEV166.5 observes historical fragmented Modbus poll loss without correcting it',()=>{
+test('DEV166.5 receives formerly lost fragmented Modbus poll without discards',()=>{
   const r=runner('3328d11cbeec411c');
   const poll=Buffer.from([0x02,0x10,0x16,0x20,0,1,2,0,0,0xC2,0x01]);
-  // No JK header; current Framer cannot retain incomplete 11-byte poll.
+  // Preserve a valid partial poll until the remaining bytes arrive.
   assert.equal(r.call({payload:poll.subarray(0,4)}),null);
-  assert.equal(r.call({payload:poll.subarray(4)}),null);
+  assert.deepEqual(r.flow.get('rs485_buffer'),poll.subarray(0,4));
+  const split=r.call({payload:poll.subarray(4)});
+  assert.equal(split[0].length,1);
+  assert.deepEqual(split[0][0].payload.payload,poll);
   const p=r.flow.get('issue166_framing_passive');
-  assert.equal(p.modbus_polls,0);
-  assert.equal(p.discarded_bytes,11);
+  assert.equal(p.modbus_polls,1);
+  assert.equal(p.discarded_bytes,0);
   assert.equal(p.input_bytes,11);
   assert.equal(p.buffer_retained,0);
-  // Same bytes in one call are recognized, proving segmentation is decisive.
+  // Same bytes in one call give exactly the same output.
   const intact=runner('3328d11cbeec411c');
   const out=intact.call({payload:poll});
   assert.equal(out[0].length,1);
+  assert.deepEqual(out,split);
   assert.equal(out[0][0].payload.topic,'broadcast/modbus_poll');
   assert.equal(intact.flow.get('issue166_framing_passive').modbus_polls,1);
   assert.equal(intact.flow.get('issue166_framing_passive').discarded_bytes,0);
@@ -1188,8 +1194,9 @@ test('DEV166.12 Broadcast TCP timeout emits supported close then connect',()=>{
   assert.deepEqual(out[0],{
     action:'close',host:'192.168.0.131',port:8887
   });
-  assert.deepEqual(out[1],{payload:'reconnect'});
-  assert.equal(r.flow.get('lastDataTs'),0);
+  assert.deepEqual(out[1],{payload:'reconnect',host:'192.168.0.131',port:8887});
+  assert.equal(r.flow.get('lastDataTs')>0,true,
+    'retry must preserve the real last-data timestamp');
   assert.equal(r.call({}),null,'stale watchdog cannot repeatedly send close');
   const delay=byId.get('ab2c8f93200ca93a');
   const connect=byId.get('32876ca350d40cd8');
@@ -1199,9 +1206,11 @@ test('DEV166.12 Broadcast TCP timeout emits supported close then connect',()=>{
   assert.deepEqual(delay.wires,[[connect.id]]);
   assert.deepEqual(connect.wires,[['ca2e41c5da775228']]);
   const connectMsg=runner(connect.id);
+  connectMsg.global.set('bms_broadcasting',true);
+  connectMsg.global.set('use_gateway',true);
   connectMsg.global.set('gateway_ip','192.168.0.131');
   connectMsg.global.set('gateway_port',8887);
-  assert.deepEqual(connectMsg.call({payload:'reconnect'}),{
+  assert.deepEqual(connectMsg.call(out[1]),{
     action:'connect',host:'192.168.0.131',port:8887
   });
 });
@@ -1234,14 +1243,15 @@ test('RC packaging retains production slug, options, paths and legacy baseline',
   const crypto=require('node:crypto');
   const baseline=fs.readFileSync(path.join(root,'rootfs/etc/node-red/flows.json'));
   assert(config.includes('name: "JK-BMS wired management"'));
-  assert(config.includes('version: 4.1.13'));
+  assert.match(config,/^version: \d+\.\d+\.\d+-gaszu\.\d+$/m);
   assert(config.includes('slug: "smartphoton_jkbms"'));
   assert(config.includes('jkbms_path: str'));
   assert(config.includes('bms_broadcasting: bool'));
   assert(config.includes('gateway_ip_port: str?'));
   assert(settings.includes('/config/smartphoton_jkbms/settings.js'));
   assert(settings.includes('config.userDir = "/config/smartphoton_jkbms/"'));
-  assert(startup.includes('/config/smartphoton_jkbms/flows.json'));
+  assert(startup.includes("USER_DIR='/config/smartphoton_jkbms'"));
+  assert(startup.includes('${USER_DIR}/flows.json'));
   assert(!startup.includes('smartphoton_jkbms_fix166'));
   assert(!startup.includes('1892'));
   assert(patcher.includes('b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6'));

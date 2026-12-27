@@ -5,10 +5,19 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const {inlineForNodeRed, inlineBroadcastRoutingIdentity} = require('./community/protocol-integrity.cjs');
+const {inlineBroadcastFramer} = require('./community/broadcast-framer.cjs');
+const {inlineBroadcastMqttIdentity} = require('./community/broadcast-mqtt-identity.cjs');
 
-const [sourcePath, targetPath] = process.argv.slice(2);
-if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath)) {
-    throw new Error('Usage: issue166-apply.cjs SOURCE_FLOWS TARGET_FLOWS (paths must differ)');
+const {inlineBroadcastWatchdog, inlineDelayedBroadcastConnect, initializeBroadcastWatchdog} = require('./community/broadcast-watchdog.cjs');
+
+const {inlineSessionFramer, inlineTcpIngress, inlineDecoderSessionCheck} = require('./community/broadcast-session.cjs');
+
+const [sourcePath, targetPath, verificationFlag, manifestPath, ...extraArgs] = process.argv.slice(2);
+if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath) ||
+    extraArgs.length || (verificationFlag !== undefined &&
+        (verificationFlag !== '--manifest' || !manifestPath))) {
+    throw new Error('Usage: issue166-apply.cjs SOURCE_FLOWS TARGET_FLOWS [--manifest VERSION_MANIFEST] (paths must differ)');
 }
 const expectedSha256 = 'b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6';
 const original = fs.readFileSync(sourcePath);
@@ -29,6 +38,38 @@ for (const [id, func] of Object.entries(patches)) {
     }
     n.func = func;
 }
+// Stage 4: extract the shared #166 Broadcast MQTT identity gate. Keep
+// the original patched functions as a differential-test reference. Replace
+// only the exact parsing/validation block in those four known Function
+// nodes; logs, messages, state, topic names and downstream code stay intact.
+const rawIdAnchor = `const parsed166 = (typeof raw166 === "string" && raw166.toLowerCase() === "master")
+    ? 0 : (typeof raw166 === "number" || (typeof raw166 === "string" && /^(0|[1-9]|1[0-5])$/.test(raw166)))
+        ? Number(raw166) : NaN;
+if (!Number.isInteger(parsed166) || parsed166 < 0 || parsed166 > 15) {`;
+const alarmIdAnchor = `if (typeof bmsNumeroRaw === "string" && bmsNumeroRaw.toLowerCase() === "master") {
+    bmsId = 0;
+} else if (typeof bmsNumeroRaw === "number" ||
+           (typeof bmsNumeroRaw === "string" && /^(0|[1-9]|1[0-5])$/.test(bmsNumeroRaw))) {
+    bmsId = Number(bmsNumeroRaw);
+} else {
+    bmsId = NaN;
+}
+if (!Number.isInteger(bmsId) || bmsId < 0 || bmsId > 15) {`;
+for (const [id, identityAnchor, identityReplacement] of [
+    ...['74eab2ca3f15f736', '39f7fd7720e246a1', '2321fa6d9d473fda'].map(id => [
+        id, rawIdAnchor,
+        'const parsed166 = parseBroadcastMqttId(raw166);\nif (parsed166 === null) {'
+    ]),
+    ['7d0985c839cd5ee2', alarmIdAnchor,
+        'bmsId = parseBroadcastMqttId(bmsNumeroRaw);\nif (bmsId === null) {']
+]) {
+    const n = byId.get(id);
+    if (!n || n.type !== 'function' || n.func.split(identityAnchor).length !== 2 ||
+        n.func.includes('parseBroadcastMqttId')) {
+        throw new Error('Broadcast MQTT identity gate baseline mismatch: ' + id);
+    }
+    n.func = inlineBroadcastMqttIdentity() + n.func.replace(identityAnchor, identityReplacement);
+}
 // Instrument the existing Broadcast Framer without changing its routing.
 const framer166 = byId.get('3328d11cbeec411c');
 const framerAnchor166 = 'if (frames.length > 0) {\n    let s = flow.get("diag_serial_stats")';
@@ -43,35 +84,36 @@ framer166.func = framer166.func.replace(
     framerAnchor166,
     'if (frames.length > 0) {\n' + integritySnippet166 + '\n    let s = flow.get("diag_serial_stats")'
 );
-// DEV166.5: account for byte discards WITHOUT changing the parser decisions.
+// Replace only the original receive-only framing implementation. Preserve the
+// existing flow state, warning text, diagnostics and all downstream identities.
 function injectFramer166(anchor, replacement, label) {
     if (framer166.func.split(anchor).length !== 2) {
         throw new Error('Issue166 Framer instrumentation anchor changed: ' + label);
     }
     framer166.func = framer166.func.replace(anchor, replacement);
 }
-injectFramer166(
-    'buf = Buffer.concat([buf, incoming]);',
-    'buf = Buffer.concat([buf, incoming]);\n' +
-    'const issue166BufferStartBytes = buf.length;\n' +
-    'let issue166ShortHeaders = 0;\n' +
-    'let issue166Trims = 0;\n' +
-    'let issue166TrimmedBytes = 0;',
-    'incoming buffer'
-);
-injectFramer166(
-    '            // faux header ou fragment trop court\n            i += 1;',
-    '            // faux header ou fragment trop court\n' +
-    '            issue166ShortHeaders++;\n            i += 1;',
-    'short candidate'
-);
-injectFramer166(
-    'if (buf.length > MAX_BUFFER) {\n    node.warn(',
-    'if (buf.length > MAX_BUFFER) {\n' +
-    '    issue166Trims++;\n' +
-    '    issue166TrimmedBytes += buf.length - 4096;\n    node.warn(',
-    'buffer trimming'
-);
+const framerStart = framer166.func.indexOf('function normalizeToBuffer(value)');
+const framerEnd = framer166.func.indexOf('// Stocker explicitement comme Buffer');
+if (framerStart < 0 || framerEnd <= framerStart ||
+    framer166.func.indexOf('function normalizeToBuffer(value)', framerStart + 1) !== -1 ||
+    framer166.func.indexOf('// Stocker explicitement comme Buffer', framerEnd + 1) !== -1) {
+    throw new Error('Broadcast framer baseline boundaries changed');
+}
+framer166.func = framer166.func.slice(0, framerStart) + inlineBroadcastFramer() + inlineSessionFramer() + `
+let buf = normalizeToBuffer(flow.get("rs485_buffer")) || Buffer.alloc(0);
+let incoming = normalizeToBuffer(msg.payload);
+if (!incoming) {
+    node.warn("Broadcast RS485 Framer received non-buffer payload, ignoring");
+    return null;
+}
+buf = Buffer.concat([buf, incoming]);
+const issue166BufferStartBytes = buf.length;
+const result = scanBroadcast(buf, flow.get("last_modbus_slave_broadcast"));
+buf = result.buf;
+const {frames, issue166ShortHeaders, issue166Trims, issue166TrimmedBytes} = result;
+for (const slave of result.pollSlaves) flow.set("last_modbus_slave_broadcast", slave);
+if (result.trimWarning) node.warn(result.trimWarning);
+` + framer166.func.slice(framerEnd);
 const framingSnippet166 = fs.readFileSync(
     path.join(__dirname, 'issue166-framing-snippet.js'), 'utf8'
 );
@@ -105,9 +147,35 @@ injectFramer166(
     'per-address Modbus poll register counter'
 );
 
+// Stage 9: use the actual tcp-client2 status boundary, not a time gap.
+// Status messages bypass framing and never reach downstream publishers.
+injectFramer166(
+    'return [frames.map(f => ({ payload: f }))];',
+    'return [frames.map(f => messageTcpEpoch === undefined ? {payload:f} : ' +
+    '{payload:f,_gaszu_broadcast_tcp_epoch:messageTcpEpoch})];',
+    'transport epoch on internal framed message'
+);
+const tcpIngress166 = byId.get('d3ea31d9a994c96c');
+const tcpClient166 = byId.get('ca2e41c5da775228');
+const tcpStatusId = 'gaszu_bcast_tcp_status';
+if (!tcpIngress166 || tcpIngress166.func !== 'msg._transport = "tcp";\nreturn msg;' ||
+    !tcpClient166 || tcpClient166.type !== 'tcp-client' ||
+    tcpIngress166.z !== framer166.z || tcpClient166.z !== framer166.z ||
+    byId.has(tcpStatusId)) {
+    throw new Error('Broadcast TCP session baseline mismatch');
+}
+tcpIngress166.func = inlineTcpIngress();
+const tcpStatusNode166 = {
+    id:tcpStatusId,type:'status',z:framer166.z,
+    name:'Broadcast TCP session boundary',scope:[tcpClient166.id],
+    x:390,y:800,wires:[[framer166.id]]
+};
+nodes.push(tcpStatusNode166);
+byId.set(tcpStatusId,tcpStatusNode166);
+
 // DEV166.6: audit the decoder's EXISTING pairing decisions without changing them.
 const decoder166 = byId.get('86a0f48a516a10b6');
-const pairingSnippet166 = fs.readFileSync(
+let pairingSnippet166 = fs.readFileSync(
     path.join(__dirname, 'issue166-pairing-snippet.js'), 'utf8'
 );
 if (!decoder166 || decoder166.type !== 'function' ||
@@ -120,6 +188,19 @@ function injectDecoder166(anchor, replacement, label) {
     }
     decoder166.func = decoder166.func.replace(anchor, replacement);
 }
+// Stage 6: consolidate the two legacy 308-byte ACK address readers onto
+// the same checksum primitives without changing their distinct policies.
+// Preserve the original snippet files for independent differential tests.
+const pairingStart = 'const address166 = (b166, expectedKind166) => {';
+const pairingEnd = '        const dataAddress166 = kind166 === "data" ?';
+if (pairingSnippet166.split(pairingStart).length !== 2 ||
+    pairingSnippet166.split(pairingEnd).length !== 2 ||
+    pairingSnippet166.indexOf(pairingStart) >= pairingSnippet166.indexOf(pairingEnd)) {
+    throw new Error('Broadcast pairing identity baseline mismatch');
+}
+pairingSnippet166 = pairingSnippet166.slice(0, pairingSnippet166.indexOf(pairingStart)) +
+    'const address166 = pairingAckAddress;\n' +
+    pairingSnippet166.slice(pairingSnippet166.indexOf(pairingEnd));
 injectDecoder166(
     'let outputFrames = [];',
     'let outputFrames = [];\n' + pairingSnippet166,
@@ -139,17 +220,40 @@ injectDecoder166(
 );
 // DEV166.7: assign reliable per-frame DATA identities from the Modbus trailer.
 // No whole-frame strict checksum/CRC gate is introduced in this version.
-const directRoutingSnippet166 = fs.readFileSync(
+let directRoutingSnippet166 = fs.readFileSync(
     path.join(__dirname, 'issue166-direct-routing-snippet.js'), 'utf8'
 );
 if (!directRoutingSnippet166.includes('ISSUE1667_ROUTING') ||
     !directRoutingSnippet166.includes('function issue1667DataAddress(')) {
     throw new Error('Issue166 direct DATA routing snippet missing or invalid');
 }
+const directStart = 'function issue1667DataAddress(b166) {';
+const directEnd = '// Bounded, passive-style routing statistics';
+if (directRoutingSnippet166.split(directStart).length !== 2 ||
+    directRoutingSnippet166.split(directEnd).length !== 2 ||
+    directRoutingSnippet166.indexOf(directStart) >= directRoutingSnippet166.indexOf(directEnd)) {
+    throw new Error('Broadcast direct identity baseline mismatch');
+}
+directRoutingSnippet166 = directRoutingSnippet166.slice(0, directRoutingSnippet166.indexOf(directStart)) +
+    inlineBroadcastRoutingIdentity() +
+    directRoutingSnippet166.slice(directRoutingSnippet166.indexOf(directEnd));
 injectDecoder166(
     'let outputFrames = [];',
     'let outputFrames = [];\n' + directRoutingSnippet166,
     'direct DATA address resolver and counters'
+);
+injectDecoder166(
+    "const pendingDataKey = 'jkbms_pending_data';",
+    inlineDecoderSessionCheck() + "\nconst pendingDataKey = 'jkbms_pending_data';",
+    'reject old framed TCP epoch'
+);
+injectDecoder166(
+    'let pendingData = context.get(pendingDataKey) || null;',
+    'let pendingData = context.get(pendingDataKey) || null;\n' +
+    'if (pendingData && pendingData._gaszu_broadcast_tcp_epoch !== incomingTcpEpoch) {\n' +
+    '    issue1667RouteEvent("stale_pending_cleared", null, null);\n' +
+    '    pendingData = null;\n    context.set(pendingDataKey, null);\n}',
+    'discard pending DATA from another connection'
 );
 // The pre-existing global pendingData may survive an add-on update. Never
 // reassign pre-DEV166.7 stale bytes to a different BMS after this upgrade.
@@ -196,6 +300,12 @@ injectDecoder166(
     'bounded legacy fallback pending lifetime'
 );
 injectDecoder166(
+    '        context.set(pendingDataKey, pendingData);',
+    '        if (incomingTcpEpoch !== undefined) pendingData._gaszu_broadcast_tcp_epoch = incomingTcpEpoch;\n' +
+    '        context.set(pendingDataKey, pendingData);',
+    'tag only TCP pending DATA'
+);
+injectDecoder166(
     '        issue166AuditPairing("setup", frame, pendingData, bmsNumber);',
     '        issue1667RouteEvent("setup", bmsNumber, null);\n' +
     '        if (pendingData) {\n' +
@@ -209,13 +319,14 @@ injectDecoder166(
     '        if (pendingData) {\n' +
     '            // DEV166.7 internal fallback metadata must not enter downstream.\n' +
     '            delete pendingData._issue1667_fallback_ts;\n' +
+    '            delete pendingData._gaszu_broadcast_tcp_epoch;\n' +
     '            pendingData.bms_numero = bmsNumber;',
     'remove internal timestamp from published Legacy fallback DATA'
 );
 
 // DEV166.8: strict body checksum and ACK CRC gate, BEFORE the Broadcast
 // decoder can queue/publish any data. Modbus polls and Active Polling untouched.
-const strictGateSnippet166 = fs.readFileSync(
+const strictGateSnippet166 = inlineForNodeRed('broadcast') + fs.readFileSync(
     path.join(__dirname, 'issue166-strict-gate-snippet.js'), 'utf8'
 );
 if (!strictGateSnippet166.includes('ISSUE1668_INTEGRITY_GATE') ||
@@ -345,7 +456,7 @@ nodes.push(tcpTxDiagNode16610);
 byId.set(txDiagId16610, tcpTxDiagNode16610);
 // DEV166.11: reject malformed Active Polling responses BEFORE parser;
 // carry authenticated Modbus reply address through the original msg.
-const strictActive16611 = fs.readFileSync(
+const strictActive16611 = inlineForNodeRed('active') + fs.readFileSync(
     path.join(__dirname, 'issue166-active-strict-snippet.js'), 'utf8'
 );
 const mqttActive16611 = fs.readFileSync(
@@ -449,16 +560,12 @@ if (!broadcastWatchdog16612 ||
     !activeWatchdog16612.func.includes("lastDataTs_master")) {
     throw new Error('Issue166.12 watchdog baseline topology or tcp-client2 mismatch');
 }
-broadcastWatchdog16612.func = broadcastWatchdog16612.func
-    .replace(baselineTimeout16612,
-        "// DEV166.12: this tcp-client2 watchdog is for gateway Broadcasting ONLY.\n" +
-        "if (global.get('bms_broadcasting') !== true ||\n" +
-        "    global.get('use_gateway') !== true) return null;\n\n" +
-        baselineTimeout16612)
-    .replace(baselineAction16612,"action: 'close',")
-    .replace(baselineWarn16612,
-        "node.warn('ISSUE16612_TCP_WATCHDOG broadcast gateway: no data since ' +" +
-        " Math.round(elapsed/1000) + 's; close then reconnect');");
+// Stage 7 / #202: recover even if no bytes have arrived yet, and keep
+// retry timing independent from real data. A delayed reconnect may only
+// target the same endpoint in the same Broadcasting-over-gateway mode.
+broadcastWatchdog16612.func = inlineBroadcastWatchdog();
+broadcastWatchdog16612.initialize = initializeBroadcastWatchdog;
+broadcastReconnect16612.func = inlineDelayedBroadcastConnect();
 broadcastWatchdog16612.name =
     'DEV166.12 Watchdog Broadcast TCP only';
 // Preserve the original Legacy 1891 dashboard URL for single-addon live testing.
@@ -467,7 +574,27 @@ const urlNode = byId.get('a91bfb41bf5699ef');
 if (!urlNode || !urlNode.func.includes(':1891/endpoint/dashboard/')) {
     throw new Error('Could not locate original Legacy dashboard URL');
 }
+const generated = JSON.stringify(nodes, null, 2);
+// Production HA and standalone builds both require a versioned digest of
+// the exact generated community graph, BEFORE the separate upstream #192
+// stage. Never silently package an old or unexpectedly changed flow. Keep
+// the original baseline check above; this adds a check on the output itself.
+if (verificationFlag === '--manifest') {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const record = manifest.generated_flow;
+    if (manifest.schema !== 1 || !record ||
+        record.source_sha256 !== actualSha256 ||
+        !Number.isInteger(record.node_count) || record.node_count !== nodes.length ||
+        typeof record.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(record.sha256)) {
+        throw new Error('Invalid community generated-flow version manifest');
+    }
+    const digest = crypto.createHash('sha256').update(generated, 'utf8').digest('hex');
+    if (digest !== record.sha256) {
+        throw new Error('Community generated-flow SHA-256 mismatch; refusing to write: ' + digest);
+    }
+    console.log('Verified community generated-flow SHA-256: ' + digest);
+}
 const staged = targetPath + '.issue166.tmp';
-fs.writeFileSync(staged, JSON.stringify(nodes, null, 2), 'utf8');
+fs.writeFileSync(staged, generated, 'utf8');
 fs.renameSync(staged, targetPath);
 console.log('Issue #166 Legacy patch applied: eight functions + strict Broadcast/Active identity + TCP queue + isolated Broadcast watchdog, Legacy dashboard port 1891');

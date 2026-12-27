@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.log
+.env
+
+# Private archived receive streams are never committed. Replay reports only.
+*.capture.json

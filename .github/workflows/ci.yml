@@ -1,0 +1,72 @@
+name: Validate community fork
+
+on:
+  push:
+    branches: [main, 'rebuild/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jkbms-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install locked dependency graph
+        run: npm ci --no-audit --no-fund
+      - name: Community regression and effective flow
+        run: |
+          RUN_PINNED_TCP_LOOPBACK=1 npm test
+          npm run build:flow
+          node -e "JSON.parse(require('node:fs').readFileSync('dist/flows-community.json'))"
+      - name: Verify native serialport dependency loads
+        run: node -e "require('@serialport/bindings-cpp'); require('node-red/package.json')"
+
+  image-build:
+    needs: regression
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: ha-amd64
+            platform: linux/amd64
+            file: Dockerfile
+            base: ghcr.io/hassio-addons/base:18.1.0
+          - kind: ha-aarch64
+            platform: linux/arm64
+            file: Dockerfile
+            base: ghcr.io/hassio-addons/base:stable
+          - kind: standalone-amd64
+            platform: linux/amd64
+            file: standalone/Dockerfile
+            base: ''
+          - kind: standalone-aarch64
+            platform: linux/arm64
+            file: standalone/Dockerfile
+            base: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image without publishing
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DOCKERFILE: ${{ matrix.file }}
+          BUILD_FROM: ${{ matrix.base }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$BUILD_FROM" ]; then args+=(--build-arg "BUILD_FROM=$BUILD_FROM"); fi
+          docker buildx build --platform "$PLATFORM" --file "$DOCKERFILE" "${args[@]}" --output=type=cacheonly .

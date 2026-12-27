@@ -1,6 +1,6 @@
 {
-  "name": "Smartphoton JK-BMS RS485 & CAN Home Assistant Addon",
+  "name": "JK-BMS wired management — gaszu fork",
   "udev": true,
-  "url": "https://github.com/jean-luc1203/jkbms-rs485-addon/",
-  "maintainer": "Smartphoton - Jean-Luc Martinelli - JLM - 2025"
+  "url": "https://github.com/gaszu/jkbms-rs485-addon/",
+  "maintainer": "Adam Gasz (gaszu); original project by Jean-Luc Martinelli"
 }

@@ -2,8 +2,9 @@ ARG BUILD_FROM=ghcr.io/hassio-addons/base:stable
 # hadolint ignore=DL3006
 FROM ${BUILD_FROM}
 
-# Copy Node-RED package.json
-COPY package.json /opt/
+# Install the reviewed npm dependency graph, including transitive versions.
+COPY package.json package-lock.json /opt/
+COPY LICENSE LICENSING.md PREMIUM_LICENSE.md COMMERCIAL_LICENSE.md /opt/
 
 # Set workdir
 WORKDIR /opt
@@ -12,6 +13,8 @@ WORKDIR /opt
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Setup base
+# npm 12 rejects legacy CLI flags (upstream issue #205). Pass the
+# native build preference only to the serialport rebuild via environment.
 RUN apk update \
     && apk add --no-cache --upgrade \
         musl \
@@ -39,16 +42,15 @@ RUN apk update \
     && npm config set fetch-retry-maxtimeout 120000 \
     && npm config set fetch-retries 5 \
     && npm config set registry https://registry.npmjs.org/ \
-    && npm install \
+    && npm ci \
         --no-audit \
         --no-fund \
         --no-update-notifier \
         --omit=dev \
-        --unsafe-perm \
         --fetch-timeout=300000 \
         --fetch-retry-mintimeout=20000 \
         --fetch-retry-maxtimeout=120000 \
-    && npm rebuild --build-from-source @serialport/bindings-cpp \
+    && npm_config_build_from_source=true npm rebuild @serialport/bindings-cpp \
     && npm cache clear --force \
     && echo "StrictHostKeyChecking no" >> /etc/ssh/ssh_config \
     && apk del --no-cache --purge .build-dependencies \
@@ -61,6 +63,12 @@ RUN apk update \
 
 # Copy root filesystem
 COPY rootfs /
+# The checked-in flow is the pristine 4.1.12 baseline. Materialize the
+# already-authored community correction once, before the original #192 patch.
+COPY community-versions.json /tmp/community-versions.json
+RUN node /etc/node-red/issue166-apply.cjs /etc/node-red/flows.json /tmp/flows-community.json --manifest /tmp/community-versions.json \
+    && mv /tmp/flows-community.json /etc/node-red/flows.json \
+    && rm /tmp/community-versions.json
 COPY issue192_patch.cjs /opt/issue192_patch.cjs
 RUN node /opt/issue192_patch.cjs && rm /opt/issue192_patch.cjs
 
@@ -92,13 +100,13 @@ LABEL \
     io.hass.arch="${BUILD_ARCH}" \
     io.hass.type="addon" \
     io.hass.version=${BUILD_VERSION} \
-    maintainer="Franck Nijhof <frenck@addons.community>" \
+    maintainer="Adam Gasz (gaszu)" \
     org.opencontainers.image.title="${BUILD_NAME}" \
     org.opencontainers.image.description="${BUILD_DESCRIPTION}" \
-    org.opencontainers.image.vendor="Home Assistant Community Add-ons" \
-    org.opencontainers.image.authors="Franck Nijhof <frenck@addons.community>" \
-    org.opencontainers.image.licenses="MIT" \
-    org.opencontainers.image.url="https://addons.community" \
+    org.opencontainers.image.vendor="gaszu community fork" \
+    org.opencontainers.image.authors="Jean-Luc Martinelli / SmartPhoton; addon framework: Home Assistant Community Add-ons; fork: Adam Gasz" \
+    org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0 (community); see LICENSE and separate component licenses" \
+    org.opencontainers.image.url="https://github.com/gaszu/jkbms-rs485-addon" \
     org.opencontainers.image.source="https://github.com/${BUILD_REPOSITORY}" \
     org.opencontainers.image.documentation="https://github.com/${BUILD_REPOSITORY}/blob/main/README.md" \
     org.opencontainers.image.created=${BUILD_DATE} \

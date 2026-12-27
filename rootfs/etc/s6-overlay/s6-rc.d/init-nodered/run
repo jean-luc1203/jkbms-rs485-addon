@@ -5,48 +5,111 @@
 # Configure Node-RED avant exécution
 # ==============================================================================
 
-# Assure que la configuration existe
-if ! bashio::fs.directory_exists '/config/smartphoton_jkbms/'; then
-    mkdir -p /config/smartphoton_jkbms/nodes \
+# Keep Legacy's existing factory-flow policy on every boot, but stage and
+# validate the package before replacing the live file. Back up the preceding
+# *different* flow once; a second identical boot must not erase that backup.
+USER_DIR='/config/smartphoton_jkbms'
+TEMPLATE_DIR='/etc/node-red'
+if ! bashio::fs.directory_exists "${USER_DIR}/"; then
+    mkdir -p "${USER_DIR}/nodes" \
         || bashio::exit.nok "Failed to create node-red configuration directory"
-
-    # Copie les fichiers modèles
-    cp /etc/node-red/flows.json /config/smartphoton_jkbms/
-    cp /etc/node-red/settings.js /config/smartphoton_jkbms/
-
-    # Création d'un ID de flow aléatoire
-    id=$(node -e "console.log((1+Math.random()*4294967295).toString(16));")
-    sed -i "s/%%ID%%/${id}/" "/config/smartphoton_jkbms/flows.json"
 fi
 
-# Vérification de version
-if ! bashio::fs.file_exists '/config/smartphoton_jkbms/version'; then
-    touch /config/smartphoton_jkbms/version
-    VERSION=$(bashio::addon.version)
-    bashio::log.info "Module Addon Version number: ${VERSION}"
-    echo $VERSION >> /config/smartphoton_jkbms/version
-    chmod 775 /config/smartphoton_jkbms/version
-    bashio::log.info "${VERSION}"
+VERSION=$(bashio::addon.version) || bashio::exit.nok "Failed to read add-on version"
+if [ -z "${VERSION}" ]; then
+    bashio::exit.nok "Empty add-on version"
+fi
+VERSIONOLD=''
+if bashio::fs.file_exists "${USER_DIR}/version"; then
+    VERSIONOLD=$(cat "${USER_DIR}/version") \
+        || bashio::exit.nok "Failed to read previous add-on version"
+fi
+bashio::log.info "Module Addon Version number: ${VERSION}"
+
+# Same-directory temporary files make final renames atomic. Cleanup on
+# failure cannot delete the live flow, old marker, or the real backup.
+FLOW_STAGE=''
+BACKUP_STAGE=''
+VERSION_STAGE=''
+SETTINGS_STAGE=''
+cleanup_stages() {
+    for staged_file in "${FLOW_STAGE}" "${BACKUP_STAGE}" "${VERSION_STAGE}" "${SETTINGS_STAGE}"; do
+        if [ -n "${staged_file}" ]; then rm -f -- "${staged_file}"; fi
+    done
+}
+trap cleanup_stages EXIT
+
+FLOW_STAGE=$(mktemp "${USER_DIR}/.flows.staged.XXXXXX") \
+    || bashio::exit.nok "Failed to stage packaged Node-RED flow"
+cp -p "${TEMPLATE_DIR}/flows.json" "${FLOW_STAGE}" \
+    || bashio::exit.nok "Failed to copy packaged Node-RED flow"
+# Build-time verification pins the community graph, before the existing
+# upstream patch. Check the actual packaged JSON structurally at startup;
+# malformed input must never replace a usable installed file.
+node -e 'try {
+    const flow=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));
+    if (!Array.isArray(flow)||!flow.length||
+        !flow.every(n=>n&&typeof n.id==="string"&&typeof n.type==="string")) process.exit(1);
+} catch { process.exit(1); }' "${FLOW_STAGE}" \
+    || bashio::exit.nok "Packaged Node-RED flow is invalid"
+
+# Recovery from an interrupted first install: populate settings only when
+# absent. Existing user settings and credentials are never modified.
+if ! bashio::fs.file_exists "${USER_DIR}/settings.js"; then
+    SETTINGS_STAGE=$(mktemp "${USER_DIR}/.settings.staged.XXXXXX") \
+        || bashio::exit.nok "Failed to stage initial Node-RED settings"
+    cp -p "${TEMPLATE_DIR}/settings.js" "${SETTINGS_STAGE}" \
+        || bashio::exit.nok "Failed to copy initial Node-RED settings"
+    mv -f "${SETTINGS_STAGE}" "${USER_DIR}/settings.js" \
+        || bashio::exit.nok "Failed to install initial Node-RED settings"
+    SETTINGS_STAGE=''
+fi
+
+if [ "${VERSIONOLD}" != "${VERSION}" ]; then
+    VERSION_STAGE=$(mktemp "${USER_DIR}/.version.staged.XXXXXX") \
+        || bashio::exit.nok "Failed to stage add-on version"
+    printf '%s\n' "${VERSION}" > "${VERSION_STAGE}" \
+        || bashio::exit.nok "Failed to write staged add-on version"
+    chmod 775 "${VERSION_STAGE}" \
+        || bashio::exit.nok "Failed to set add-on version permissions"
+fi
+
+if bashio::fs.file_exists "${USER_DIR}/flows.json" &&
+    cmp -s "${USER_DIR}/flows.json" "${FLOW_STAGE}"; then
+    # The canonical flow is already installed. Leave the useful earlier
+    # backup untouched instead of rotating an identical file.
+    rm -f -- "${FLOW_STAGE}" || bashio::exit.nok "Failed to clean staged Node-RED flow"
+    FLOW_STAGE=''
 else
-    VERSIONOLD=$(cat /config/smartphoton_jkbms/version)
-    VERSION=$(bashio::addon.version)
-    if [ $VERSIONOLD != $VERSION ]; then
-        bashio::log.info "Mise a jour de la nouvelle version"
-        bashio::log.info "Module Addon Version number: ${VERSION}"
-        if bashio::fs.file_exists '/config/smartphoton_jkbms/flows.backup'; then
-            rm /config/smartphoton_jkbms/flows.backup
-        fi
-        mv /config/smartphoton_jkbms/flows.json /config/smartphoton_jkbms/flows.backup
-        cp /etc/node-red/flows.json /config/smartphoton_jkbms/
+    if bashio::fs.file_exists "${USER_DIR}/flows.json" &&
+        ! node -e 'try {
+            const fs=require("node:fs"), equal=require("node:util").isDeepStrictEqual;
+            const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+            const b=JSON.parse(fs.readFileSync(process.argv[2],"utf8"));
+            if (!equal(a,b)) process.exit(1);
+        } catch { process.exit(1); }' "${USER_DIR}/flows.json" "${FLOW_STAGE}"; then
+        # A Node-RED reformat of an otherwise identical graph must not erase
+        # the previous version's backup. A genuinely different graph is saved.
+        BACKUP_STAGE=$(mktemp "${USER_DIR}/.backup.staged.XXXXXX") \
+            || bashio::exit.nok "Failed to stage preceding Node-RED flow"
+        cp -p "${USER_DIR}/flows.json" "${BACKUP_STAGE}" \
+            || bashio::exit.nok "Failed to back up preceding Node-RED flow"
+        mv -f "${BACKUP_STAGE}" "${USER_DIR}/flows.backup" \
+            || bashio::exit.nok "Failed to install Node-RED backup"
+        BACKUP_STAGE=''
     fi
+    mv -f "${FLOW_STAGE}" "${USER_DIR}/flows.json" \
+        || bashio::exit.nok "Failed to install packaged Node-RED flow"
+    FLOW_STAGE=''
 fi
 
-# Remplace le fichier flows par celui d'origine
-if bashio::fs.file_exists '/config/smartphoton_jkbms/flows.backup'; then
-    rm /config/smartphoton_jkbms/flows.backup
+# Commit the version marker only after the factory flow is installed. If
+# this rename fails, the old marker remains and the next boot can retry.
+if [ -n "${VERSION_STAGE}" ]; then
+    mv -f "${VERSION_STAGE}" "${USER_DIR}/version" \
+        || bashio::exit.nok "Failed to update add-on version"
+    VERSION_STAGE=''
 fi
-mv /config/smartphoton_jkbms/flows.json /config/smartphoton_jkbms/flows.backup
-cp /etc/node-red/flows.json /config/smartphoton_jkbms/
 
 # Legacy 4.1.14: the bundled flows already contain the released 4.1.13
 # Issue #166 changes; never re-apply the 4.1.12-only Issue166 patch.

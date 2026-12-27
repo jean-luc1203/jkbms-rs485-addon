@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "development_stage": 11,
+  "base_addon_version": "4.1.15-gaszu.1",
+  "status": "unreleased development candidate; not an add-on release",
+  "files": {
+    "rootfs/etc/node-red/community/broadcast-framer.cjs": {
+      "last_changed_stage": 3,
+      "sha256": "e05cc08bc2439201fdefe5f25060ed93342ae4878407db667e54d1a8657da743"
+    },
+    "rootfs/etc/node-red/community/broadcast-mqtt-identity.cjs": {
+      "last_changed_stage": 4,
+      "sha256": "a0586fc40d0f31d0eb22d222823d17609205a84a0b47e20f3dbf0eb13395dc68"
+    },
+    "rootfs/etc/node-red/community/protocol-integrity.cjs": {
+      "last_changed_stage": 6,
+      "sha256": "baaf0acacadfe63f9c4cd08a323901f2ddb6e9137b3abd0f55673820f4eba9c8"
+    },
+    "rootfs/etc/node-red/issue166-apply.cjs": {
+      "last_changed_stage": 10,
+      "sha256": "4edf98bc530f35e7eacd84e849bf8c2cf72cafda18cfa42e3cce27c4c0282842"
+    },
+    "tests/broadcast-capture-replay.test.cjs": {
+      "last_changed_stage": 5,
+      "sha256": "292e72813fe5adeece5080fc8a0d939e021d0b4f199df59a633394c960c6de1a"
+    },
+    "tests/broadcast-routing-identity.test.cjs": {
+      "last_changed_stage": 6,
+      "sha256": "5ccd99156e0957f4a7a37210aa6248898c823e126666134576b281d7fa390f15"
+    },
+    "tests/helpers/broadcast-capture-replay.cjs": {
+      "last_changed_stage": 5,
+      "sha256": "eeccf8916bb375b332f1ee496e4fe51da5122de2c395386f06794fbb3d0accb0"
+    },
+    "rootfs/etc/node-red/community/broadcast-watchdog.cjs": {
+      "last_changed_stage": 7,
+      "sha256": "c56b17bfbc15611aad1dc5aedada7a6814759593aadf671df41fdaec76c67a53"
+    },
+    "tests/issue166-ghost-bms.test.cjs": {
+      "last_changed_stage": 11,
+      "sha256": "be67a264c2c6a8b39782f011e7aa56036635795b2f3bc05dec6cd4884642fc63"
+    },
+    "tests/broadcast-watchdog.test.cjs": {
+      "last_changed_stage": 7,
+      "sha256": "7490372a24dd79bec01b23388cf2ad3ffead93bc5885e29fe0795c1d8e6ac3ac"
+    },
+    "tests/multipack-boundaries.test.cjs": {
+      "last_changed_stage": 8,
+      "sha256": "be8e3d46906a730e9bcccce431ffd7da36013f5446902c7a5cdb86294ce43998"
+    },
+    "rootfs/etc/node-red/community/broadcast-session.cjs": {
+      "last_changed_stage": 9,
+      "sha256": "5cc4098bec922d0f3e55796b5d2b2389f7cc5dfe710fbeaa01a76a6a7d8b6612"
+    },
+    "tests/broadcast-session.test.cjs": {
+      "last_changed_stage": 9,
+      "sha256": "78b680266093329abcbaa2c60bcb199060eff092ae4d8dd1042eeeb574a8abd1"
+    },
+    "tests/broadcast-session-loopback.test.cjs": {
+      "last_changed_stage": 9,
+      "sha256": "083b1ef13b1808e00682193690b9ba6b75a1c1cac05f216a60868d546ce03903"
+    },
+    ".github/workflows/ci.yml": {
+      "last_changed_stage": 9,
+      "sha256": "03188aac34982f22babd2974a731f57a30bb910c855321d6c270c682e37cac43"
+    },
+    "Dockerfile": {
+      "last_changed_stage": 10,
+      "sha256": "330959073b1dcac8f8fd96de0c4966b8012472343d8e214ad4ae7a1551f742dc"
+    },
+    "standalone/Dockerfile": {
+      "last_changed_stage": 10,
+      "sha256": "ae558fa1465e8b8cb0efd7f9f47f97a4bad00723f10d1baeafaba219cc818583"
+    },
+    "package.json": {
+      "last_changed_stage": 10,
+      "sha256": "bc8f6cf7bdf11edf3d697b4db4e1e720efe3e51e79ecacdb526a1d58bd8fad04"
+    },
+    "tests/helpers/effective-flow.cjs": {
+      "last_changed_stage": 10,
+      "sha256": "18936988411a5ba0aba4dc28292fe9963bebb13f959673c7e117556c20c86834"
+    },
+    "tests/generated-flow-integrity.test.cjs": {
+      "last_changed_stage": 10,
+      "sha256": "3f2f0b613c356897836ae957d959a67dd32c05961babb0947f06e063a1f13a19"
+    },
+    "rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run": {
+      "last_changed_stage": 11,
+      "sha256": "f12090c219458681c60592ea30acee5d3b5130d9f4f0f0cfc9ff0ef582b775a8"
+    },
+    "tests/legacy-4.1.13-upgrade.test.cjs": {
+      "last_changed_stage": 11,
+      "sha256": "728c16ba8a5a76c020b652909802e86bd27831fe2880cb22e86eb2dc079eabb6"
+    }
+  },
+  "generated_flow": {
+    "source_sha256": "b8cc75b3503a6ac089188d1526a2547441893621d33c7a1fbffedba963b5e8d6",
+    "sha256": "992a846d4a17eee429aa0903b9fa4690857831f1abd262ac9fd70586af4094fd",
+    "node_count": 592
+  }
+}
