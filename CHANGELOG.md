@@ -1,3 +1,22 @@
+## 4.1.15
+
+> **IMPORTANT — BACK UP HOME ASSISTANT BEFORE UPDATING.** Preserve your existing app configuration, license and data.
+
+### Fixed
+
+- [#202](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/202): restore the Legacy #165/#166 identity, integrity, routing and Active Polling protections and the #192 Premium fixes directly in the canonical `rootfs/etc/node-red/flows.json`. Remove external flow patches.
+- TCP Broadcasting watchdog: repeat supported close/connect recovery attempts while data are absent, including at startup; guard delayed reconnects against changed mode/endpoint.
+- Preserve partial JK and supported Modbus prefixes across fragmented TCP/serial chunks while retaining strict integrity and identity checks.
+- [#205](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/205): fix npm CLI and native serial binding build compatibility, including AMD64 and ARM64 image checks.
+- Install the bundled flow atomically on HAOS, retain its previous backup across unchanged restarts and record the installed version only after successful installation.
+
+### Validation and scope
+
+- RC2: 115 automated tests; real Node-RED TCP loopback fragmentation and two repeated reconnects plus 150 seconds of healthy traffic on AMD64 and ARM64; both HAOS and standalone image builds.
+- Field qualification: RC1.1 overnight and RC2 for more than eight hours on AMD64 HAOS with two physical JK-BMS units in TCP Broadcasting mode. No new discarded bytes or integrity errors in the measured RC2 period.
+- Physical USB direct, Active Polling, CAN and ARM64 RS485 have not been requalified in this cycle; the shared production HA dashboard synchronization was disabled in the field LAB. Issue #201 is outside this correction scope.
+- Production name, slug, configuration options and port remain unchanged. See [release notes](RELEASE_NOTES_4.1.15.md) for backup and rollback guidance.
+
 ## 4.1.14 — 2026-11-16
 
 ### Corrected — Premium HTML dashboards ([#192](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/192))

@@ -19,6 +19,9 @@
     "node-red-contrib-tcp-client2":"*",
     "node-red-contrib-buffer-parser":"*"
   },
+  "allowScripts": {
+    "@serialport/bindings-cpp@13.0.0": true
+  },
   "engines": {
     "node": ">=16"
   }

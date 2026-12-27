@@ -44,11 +44,11 @@ RUN apk update \
         --no-fund \
         --no-update-notifier \
         --omit=dev \
-        --unsafe-perm \
         --fetch-timeout=300000 \
         --fetch-retry-mintimeout=20000 \
         --fetch-retry-maxtimeout=120000 \
-    && npm rebuild --build-from-source @serialport/bindings-cpp \
+    && npm_config_build_from_source=true npm rebuild @serialport/bindings-cpp \
+    && node -e "require('@serialport/bindings-cpp').autoDetect()" \
     && npm cache clear --force \
     && echo "StrictHostKeyChecking no" >> /etc/ssh/ssh_config \
     && apk del --no-cache --purge .build-dependencies \
@@ -61,8 +61,6 @@ RUN apk update \
 
 # Copy root filesystem
 COPY rootfs /
-COPY issue192_patch.cjs /opt/issue192_patch.cjs
-RUN node /opt/issue192_patch.cjs && rm /opt/issue192_patch.cjs
 
 # Garantir les droits dans l'image Docker
 RUN chmod +x \
