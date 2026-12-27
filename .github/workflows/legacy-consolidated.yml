@@ -17,6 +17,9 @@ on:
       - 'tests/**'
       - '.github/workflows/legacy-consolidated.yml'
   workflow_dispatch:
+concurrency:
+  group: legacy-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -35,6 +38,7 @@ jobs:
           bash -n rootfs/etc/s6-overlay/s6-rc.d/init-nodered/run
           test -z "$(find rootfs/etc/node-red -name 'issue166-*' -o -name 'issue192*')"
           test ! -e issue192_patch.cjs
+          echo '5ac0426a59b7949f7260927a27dea80b3d0370dc724982fdf359db7c21eb29a3  rootfs/etc/node-red/flows.json' | sha256sum -c -
           node --test tests/*.test.cjs
   image-and-tcp:
     needs: verify
@@ -64,6 +68,32 @@ jobs:
           ACTUAL="$(docker run --rm --entrypoint sha256sum jkbms-legacy-lab /etc/node-red/flows.json | cut -d' ' -f1)"
           test "$EXPECTED" = "$ACTUAL"
           docker run --rm --entrypoint sh jkbms-legacy-lab -c 'test -z "$(find /etc/node-red -name "issue166-*" -o -name "issue192*")" && test -x /etc/s6-overlay/s6-rc.d/init-nodered/run'
+      - name: Verify native serial binding in final HAOS image
+        run: docker run --rm --network none --entrypoint node jkbms-legacy-lab -e "require('/opt/node_modules/@serialport/bindings-cpp').autoDetect()"
+      - name: Real TCP stream fragmented JK frames and integrity gate
+        run: |
+          docker run --rm --network none --entrypoint node -v "$PWD/tests/issue202-broadcast-runtime.cjs:/tmp/issue202-broadcast-runtime.cjs:ro" jkbms-legacy-lab /tmp/issue202-broadcast-runtime.cjs
       - name: Real TCP client2 and Node-RED loopback watchdog qualification
         run: |
           docker run --rm --network none --entrypoint node -v "$PWD/tests/issue202-tcp-runtime.cjs:/tmp/issue202-tcp-runtime.cjs:ro" jkbms-legacy-lab /tmp/issue202-tcp-runtime.cjs
+
+  standalone-image:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone image (not published)
+        run: docker build -f standalone/Dockerfile -t jkbms-standalone-lab .
+      - name: Verify native serial binding in final standalone image
+        run: docker run --rm --network none --entrypoint node jkbms-standalone-lab -e "require('@serialport/bindings-cpp').autoDetect()"
+      - name: Verify identical canonical flow in standalone image
+        run: |
+          set -euo pipefail
+          EXPECTED="$(sha256sum rootfs/etc/node-red/flows.json | cut -d' ' -f1)"
+          ACTUAL="$(docker run --rm --entrypoint sha256sum jkbms-standalone-lab /data/flows.json | cut -d' ' -f1)"
+          test "$EXPECTED" = "$ACTUAL"
