@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const {inlineForNodeRed} = require('./community/protocol-integrity.cjs');
 const {inlineBroadcastFramer} = require('./community/broadcast-framer.cjs');
+const {inlineBroadcastMqttIdentity} = require('./community/broadcast-mqtt-identity.cjs');
 
 const [sourcePath, targetPath] = process.argv.slice(2);
 if (!sourcePath || !targetPath || path.resolve(sourcePath) === path.resolve(targetPath)) {
@@ -30,6 +31,38 @@ for (const [id, func] of Object.entries(patches)) {
         throw new Error('Missing function node or invalid patch for ' + id);
     }
     n.func = func;
+}
+// Stage 4: extract the shared #166 Broadcast MQTT identity gate. Keep
+// the original patched functions as a differential-test reference. Replace
+// only the exact parsing/validation block in those four known Function
+// nodes; logs, messages, state, topic names and downstream code stay intact.
+const rawIdAnchor = `const parsed166 = (typeof raw166 === "string" && raw166.toLowerCase() === "master")
+    ? 0 : (typeof raw166 === "number" || (typeof raw166 === "string" && /^(0|[1-9]|1[0-5])$/.test(raw166)))
+        ? Number(raw166) : NaN;
+if (!Number.isInteger(parsed166) || parsed166 < 0 || parsed166 > 15) {`;
+const alarmIdAnchor = `if (typeof bmsNumeroRaw === "string" && bmsNumeroRaw.toLowerCase() === "master") {
+    bmsId = 0;
+} else if (typeof bmsNumeroRaw === "number" ||
+           (typeof bmsNumeroRaw === "string" && /^(0|[1-9]|1[0-5])$/.test(bmsNumeroRaw))) {
+    bmsId = Number(bmsNumeroRaw);
+} else {
+    bmsId = NaN;
+}
+if (!Number.isInteger(bmsId) || bmsId < 0 || bmsId > 15) {`;
+for (const [id, identityAnchor, identityReplacement] of [
+    ...['74eab2ca3f15f736', '39f7fd7720e246a1', '2321fa6d9d473fda'].map(id => [
+        id, rawIdAnchor,
+        'const parsed166 = parseBroadcastMqttId(raw166);\nif (parsed166 === null) {'
+    ]),
+    ['7d0985c839cd5ee2', alarmIdAnchor,
+        'bmsId = parseBroadcastMqttId(bmsNumeroRaw);\nif (bmsId === null) {']
+]) {
+    const n = byId.get(id);
+    if (!n || n.type !== 'function' || n.func.split(identityAnchor).length !== 2 ||
+        n.func.includes('parseBroadcastMqttId')) {
+        throw new Error('Broadcast MQTT identity gate baseline mismatch: ' + id);
+    }
+    n.func = inlineBroadcastMqttIdentity() + n.func.replace(identityAnchor, identityReplacement);
 }
 // Instrument the existing Broadcast Framer without changing its routing.
 const framer166 = byId.get('3328d11cbeec411c');

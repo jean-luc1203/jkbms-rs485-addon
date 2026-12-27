@@ -106,3 +106,34 @@ generated nodes remain byte-identical to the preceding implementation.
 These are synthetic tests, not evidence from physical BMS hardware. Preserve
 the requirement to inspect representative real captures before deployment;
 transport-session reset and last-frame flushing are separate concerns.
+
+## Stage 4: shared Broadcast MQTT identity gate
+
+Stage 3 passed regression and all four image builds (HA and standalone on
+amd64 and arm64). This small, behavior-preserving iteration extracts the
+existing repeated Broadcast BMS ID checks into
+`community/broadcast-mqtt-identity.cjs`. Its pure function maps the existing
+`master` alias and accepted 0–15 identifiers to numeric values, or returns
+null when the original gate would reject them. The original type checks and
+regex are retained exactly; this is not a new identity policy. The distinct
+Active Polling gate still requires the verified ACK identity (1–15).
+
+The generator inlines the same tested function in the four existing
+Broadcast DATA, SETUP, alarm extraction and alarm publication nodes, with
+exact anchors checked against the original #166 patches. All downstream
+MQTT builders, discovery/control keys, IDs, routes, warnings and context
+side effects retain their previous behavior, including the existing
+SETUP identity observation. The immutable reference flow and #166 original
+patched bodies remain untouched as comparison oracles.
+
+The 102-test local suite passes, including exact differential comparisons
+of complete generated Function outputs, mutated messages, log traces and
+context values for valid and invalid identifier inputs. Sequential tests
+exercise the master and all 15 slave identities, repeat/change behavior and
+forced setup republishing; discovery topics remain distinct. The entire
+locally generated flow comparison changed only the four intended Function
+bodies, with every other node byte-identical and no changes even to those
+nodes' routing or metadata. No runtime config, live device, transport or
+Premium logic was modified. These offline tests are not physical field
+evidence; the real capture verification and publishing approval requirements
+from earlier stages still apply.
