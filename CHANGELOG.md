@@ -1,3 +1,9 @@
+## 4.1.16-rc1 — HAOS LAB only — 2026-12-29
+
+- Issue [#201](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/201), PR [#208](https://github.com/jean-luc1203/jkbms-rs485-addon/pull/208) by @mussyro: decode the unsigned BalanSta byte without scaling in both LIVE parsers. Publish known raw states 0 = OFF, 1 or 2 = ON on the existing Balance_Action binary sensor, including Master and addressed BMS.
+- Preserve the original entity identity, state/discovery topics, balancing current, Switch_Balance and raw decoded enum; recognize both active states in the internal dashboard. Balance_Phase and other communication changes are out of scope.
+- Integrate the exact five-node PR change in the canonical flow, preserving 4.1.15 integrity, watchdog, packaging and Premium fixes. Regression tests cover state transitions and identity; built-image tests use the installed buffer-parser on both supported architectures. Hardware validation pending; no stable release.
+
 ## 4.1.15-rc2 — HAOS LAB only — 2026-12-27
 
 - Preserve incomplete JK header and valid-prefix Modbus poll bytes across arbitrary TCP/serial chunks. Reject invalid prefixes/CRCs, retain the existing complete-frame delimiting and strict decoder checks.
