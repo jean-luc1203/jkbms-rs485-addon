@@ -1,24 +1,16 @@
 'use strict';
-const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),vm=require('node:vm'),assert=require('node:assert/strict');
-const base=path.resolve(__dirname,'../rootfs/etc/node-red/flows.json');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'issue192-'));
-const target=path.join(dir,'flows.json');
-try {
-  fs.copyFileSync(base,target);
-  const patchSource=fs.readFileSync(path.resolve(__dirname,'../issue192_patch.cjs'),'utf8');
-  const patchTemp=path.join(dir,'issue192_patch.cjs');
-  const patched=patchSource.replace("const path = '/etc/node-red/flows.json';", 'const path = '+JSON.stringify(target)+';');
-  assert.notEqual(patched,patchSource,'patch path override missing');
-  fs.writeFileSync(patchTemp,patched);
-  cp.execFileSync(process.execPath,[patchTemp]);
-  const flows=JSON.parse(fs.readFileSync(target,'utf8'));
+const {test}=require('node:test');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const flows=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../rootfs/etc/node-red/flows.json'),'utf8'));
   const source=flows.find(n=>n.id==='c90f119270193bd9').func;
   // The Home Energy fallback must not collapse Master 0 and slave address 1.
   const homeSource=flows.find(n=>n.id==='9612d6721a03dd26').func;
+test('Home Energy master and BMS address 1 are distinct',()=>{
   assert(homeSource.includes("if(v==='master'){packs.add('master');return;}"),'home energy master identity missing');
   assert(!homeSource.includes("if(v==='master')v='1';"),'home energy still aliases master to 1');
   // Regression guard: the generated dashboard contains the distinct Master key.
   assert(homeSource.includes("packs.add('master')"),'master must have its own pack key');
+});
 
   function render(count,ids,{master=true,stale=[],missing=false}={}){
     const now=Date.now(),seen={};
@@ -60,12 +52,28 @@ try {
   scenarios.push(['secondary returns',2,[2],{},['master',2]]);
   scenarios.push(['address changed and old retained',2,[4],{stale:[2]},['master',4]]);
   scenarios.push(['stale master with live slave',2,[4],{master:false,stale:['master']},[4]]);
-  let count=0;
   for(const [name,total,ids,opts,expected] of scenarios){
-    const result=render(total,ids,opts);
-    assert.deepEqual(result.server,expected,name+' server');
-    assert.deepEqual(result.client,expected,name+' browser');
-    count+=2;console.log('PASS',name);
+    test('Premium slots: '+name,()=>{
+      const result=render(total,ids,opts);
+      assert.deepEqual(result.server,expected,name+' server');
+      assert.deepEqual(result.client,expected,name+' browser');
+    });
   }
-  console.log('PASS',count,'server+browser assertions');
-} finally {fs.rmSync(dir,{recursive:true,force:true});}
+test('Home Energy browser fallback counts master, address 1 and sparse IDs; ignores stale entities',()=>{
+  const start=homeSource.indexOf('function detectBmsCount(){');
+  const end=homeSource.indexOf('\\nfunction splitEntities',start);
+  assert(start>=0&&end>start,'embedded browser function not found');
+  const browserCode=JSON.parse('"'+homeSource.slice(start,end)+'"');
+  function count(states,cfg={}){
+    return vm.runInNewContext(browserCode+'\ndetectBmsCount()',{
+      loadSettings:()=>cfg,hass:()=>({states}),Number,String,Set,Object,Math
+    });
+  }
+  const master={'sensor.bms_master_soc':{state:'80'}};
+  const slave={'sensor.bms_1_soc':{state:'79'}};
+  assert.equal(count({...master,...slave}),2);
+  assert.equal(count({...master,...slave,'sensor.bms_4_soc':{state:'70'},'sensor.bms_5_soc':{state:'unavailable'}}),3);
+  assert.equal(count({...master,'sensor.bms_1_soc':{state:'unavailable'}}),1);
+  assert.equal(count({...master,...slave,'sensor.bms_batteries_online':{state:'4'}}),4);
+  assert.equal(count({...master,...slave},{batteryPackCount:'3'}),3);
+});

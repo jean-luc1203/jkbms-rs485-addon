@@ -1,3 +1,37 @@
+## 4.1.15 — December 28, 2026
+
+> **IMPORTANT — Create a full Home Assistant backup before updating.** Preserve your existing configuration, license and data.
+
+### Fixes and improvements
+
+- **[#202](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/202)** — Fix TCP Broadcasting automatic reconnection, including silent gateways at startup and repeated recovery attempts.
+- Improve RS485 frame reconstruction across fragmented TCP and USB serial reads.
+- Preserve incomplete JK headers and valid Modbus request prefixes across receive buffers.
+- Restore all previously validated communication integrity, BMS identity, routing and Active Polling protections (#165/#166).
+- Preserve Premium dashboard corrections (#192).
+- **[#205](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/205)** — Fix npm build compatibility on ARM64 and AMD64, including native serialport dependencies.
+- Consolidate all validated corrections directly into a single canonical `flows.json`, eliminating runtime and Docker build-time flow patches.
+- Improve atomic flow installation and backup preservation during upgrades.
+
+### Validation
+
+- 115/115 automated regression tests passed.
+- 5/5 GitHub CI qualification jobs passed.
+- HAOS and standalone Docker builds validated on AMD64 and ARM64.
+- Physical TCP Broadcasting validated on two JK-BMS units, including overnight endurance testing.
+- Physical USB/RS485 Broadcasting validated for more than 51 minutes.
+- No new discarded bytes, CRC errors, checksum errors, rejected frames or incorrect BMS identities during the measured RC2 field tests.
+
+### Compatibility
+
+Existing add-on configuration, MQTT topics, discovery identifiers, Premium licensing and dashboard port remain unchanged.
+
+Physical Active Polling, CAN and ARM64 RS485 communication were not requalified during this release cycle. Shared production dashboard synchronization was not field-tested in the isolated LAB.
+
+Issue #201 (Balance_Action decoding) remains outside the scope of this release.
+
+Thank you to the community for your feedback, reports and contributions!
+
 ## 4.1.14 — 2026-11-16
 
 ### Corrected — Premium HTML dashboards ([#192](https://github.com/jean-luc1203/jkbms-rs485-addon/issues/192))

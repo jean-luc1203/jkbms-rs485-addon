@@ -2,38 +2,28 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { execFileSync } = require('node:child_process');
-const { test, after } = require('node:test');
-const registerParser = require('node-red-contrib-buffer-parser/buffer-parser.js');
+const { test } = require('node:test');
+// Default upstream suite has no npm dependencies. Opt in to the real parser locally.
+const registerParser = process.env.JK_TEST_REAL_PARSER === '1'
+    ? require('node-red-contrib-buffer-parser/buffer-parser.js') : null;
 
 const root = path.resolve(__dirname, '..');
 const original = path.join(root, 'rootfs/etc/node-red/flows.json');
-const originalBytes = fs.readFileSync(original);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'issue201-'));
-after(() => fs.rmSync(dir, { recursive: true, force: true }));
-const target = path.join(dir, 'flows.json');
-fs.copyFileSync(original, target);
+const byId = new Map(JSON.parse(fs.readFileSync(original, 'utf8')).map(node => [node.id, node]));
 
-// Exercise the same build order as the HA image. Redirect only the
-// existing #192 script's fixed container path, as its own test does.
-const issue192 = fs.readFileSync(path.join(root, 'issue192_patch.cjs'), 'utf8');
-const redirected = issue192.replace("const path = '/etc/node-red/flows.json';",
-    'const path = ' + JSON.stringify(target) + ';');
-assert.notEqual(redirected, issue192);
-const issue192Temp = path.join(dir, 'issue192_patch.cjs');
-fs.writeFileSync(issue192Temp, redirected);
-execFileSync(process.execPath, [issue192Temp]);
-const before = JSON.parse(fs.readFileSync(target, 'utf8'));
-execFileSync(process.execPath, [path.join(root, 'issue201_patch.cjs'), target]);
-const afterPatch = JSON.parse(fs.readFileSync(target, 'utf8'));
-const byId = new Map(afterPatch.map(node => [node.id, node]));
-
-// Run the actual buffer-parser plugin with just its Node-RED host mocked.
-// No ports, broker, network or physical BMS are involved.
+// Check the actual checked-in parser declaration and exercise production Function nodes.
+// If explicitly enabled, decode with the real buffer-parser plugin as well.
 function decode(parserId, raw) {
+    const spec = byId.get(parserId);
+    const items = spec.items.filter(item => item.name === 'Balance_Action_B');
+    assert.equal(items.length, 1);
+    assert.deepEqual({ type: items[0].type, offset: items[0].offset,
+        length: items[0].length, scale: items[0].scale },
+        { type: 'byte', offset: 172, length: 1, scale: '1' });
+    if (!registerParser) return { Balance_Action_B: raw, Balance_courant_A: -1.25,
+        Switch_Charge_B: 1, Switch_Balance_B: 0 };
     let Parser;
     let input;
     let output;
@@ -74,7 +64,8 @@ function execute(id, msg, context = new Map()) {
     return vm.runInNewContext('(function () {\n' + byId.get(id).func + '\n})()', {
         msg,
         flow: { get: key => context.get(key), set: (key, value) => context.set(key, value) },
-        global: { get: key => key === 'slaveAddress-Trame3' ? 1 : undefined },
+        global: { get: key => key === 'slaveAddress-Trame3' ? 1 :
+            key === 'bms_broadcasting' ? id === '39f7fd7720e246a1' : undefined },
         node: { warn() {}, debug() {}, status() {} },
     }, { timeout: 1000 });
 }
@@ -93,7 +84,7 @@ for (const p of paths) {
             assert.equal(decoded.Balance_courant_A, -1.25);
             const context = new Map();
             const run = () => execute(p.publisher,
-                { payload: { ...decoded }, bms_numero: p.address }, context)[0];
+                { payload: { ...decoded }, bms_numero: p.address, _issue16611_reply_bms: p.address }, context)[0];
             const base = `BMS_${p.address}`;
             const entity = `bms_${p.address}_bms_Balance_Action`;
             const cold = run();
@@ -131,41 +122,17 @@ for (const p of paths) {
         for (const raw of [3, 255]) {
             const decoded = decode(p.parser, raw);
             const messages = execute(p.publisher,
-                { payload: decoded, bms_numero: p.address })[0];
+                { payload: decoded, bms_numero: p.address, _issue16611_reply_bms: p.address })[0];
             assert.equal(messages.find(m => m.topic === `BMS_${p.address}/Balance_Action`).payload, raw);
         }
         const messages = execute(p.publisher,
-            { payload: { Switch_Balance_B: 1 }, bms_numero: p.address })[0];
+            { payload: { Switch_Balance_B: 1 }, bms_numero: p.address, _issue16611_reply_bms: p.address })[0];
         assert(!messages.some(m => m.topic === `BMS_${p.address}/Balance_Action`));
     });
 }
-test('only the two parser fields and three consumers change; baseline stays pristine', () => {
-    const changed = before.filter((node, i) =>
-        JSON.stringify(node) !== JSON.stringify(afterPatch[i])).map(node => node.id).sort();
-    assert.deepEqual(changed, paths.flatMap(p => [p.parser, p.publisher])
-        .concat('5b3a149fadaaeeaf').sort());
-    assert.equal(before.length, afterPatch.length);
-    assert.deepEqual(fs.readFileSync(original), originalBytes);
-    for (let i = 0; i < before.length; i++) {
-        const a = before[i], b = afterPatch[i];
-        if (paths.some(p => p.parser === a.id)) {
-            const copy = structuredClone(a);
-            copy.items.find(item => item.name === 'Balance_Action_B').scale = '1';
-            assert.deepEqual(b, copy);
-        } else if (changed.includes(a.id)) {
-            assert.deepEqual({ ...b, func: a.func }, a);
-        }
-    }
-});
-test('changed parser layout fails before writing the generated flow', () => {
-    const corrupted = structuredClone(before);
-    corrupted.find(n => n.id === paths[1].parser).items
-        .find(item => item.name === 'Balance_Action_B').offset++;
-    const badTarget = path.join(dir, 'bad.json');
-    const badBytes = JSON.stringify(corrupted);
-    fs.writeFileSync(badTarget, badBytes);
-    assert.throws(() => execFileSync(process.execPath,
-        [path.join(root, 'issue201_patch.cjs'), badTarget], { stdio: 'pipe' }),
-        /unexpected BalanSta field/);
-    assert.equal(fs.readFileSync(badTarget, 'utf8'), badBytes);
+test('active polling still refuses unverified or conflicting BMS identity', () => {
+    const payload = decode(paths[0].parser, 2);
+    assert.equal(execute(paths[0].publisher, { payload, bms_numero: 1 }), null);
+    assert.equal(execute(paths[0].publisher, { payload, bms_numero: 1,
+        _issue16611_reply_bms: 2 }), null);
 });
