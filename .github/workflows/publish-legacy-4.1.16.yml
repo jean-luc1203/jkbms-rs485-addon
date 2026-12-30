@@ -1,0 +1,56 @@
+name: Publish official JK-BMS Legacy v4.1.16 (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Exact qualified main commit SHA (40 hex characters)"
+        required: true
+        type: string
+      confirmation:
+        description: "Type PUBLISH 4.1.16 after maintainer approval"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  publish-v4-1-16:
+    if: github.repository == 'jean-luc1203/jkbms-rs485-addon' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate authorization, exact SHA, version, and successful CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = 'PUBLISH 4.1.16'
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$EXPECTED_SHA"
+          grep -Fqx 'version: 4.1.16' config.yaml
+          echo '837c61e93a9700054deea5dcc623794dd9f275fb07642098db987f39ca9cd371  rootfs/etc/node-red/flows.json' | sha256sum -c -
+          test -s RELEASE_NOTES_4.1.16.md
+          grep -qi 'full Home Assistant backup' RELEASE_NOTES_4.1.16.md
+          count="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/legacy-consolidated.yml/runs" -f head_sha="$EXPECTED_SHA" -f status=success --jq '.workflow_runs | length')"
+          test "$count" -gt 0
+          if git show-ref --verify --quiet refs/tags/v4.1.16; then
+            echo 'Tag v4.1.16 already exists; refusing automatic reuse'
+            exit 1
+          fi
+      - name: Publish GitHub tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          gh release create v4.1.16 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SmartPhoton JK-BMS Legacy v4.1.16" --notes-file RELEASE_NOTES_4.1.16.md --latest
